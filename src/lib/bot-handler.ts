@@ -16,14 +16,18 @@ import {
   matchStoreQuery,
 } from "./store-code";
 import {
+  clearCustomerCart,
   clearCustomerStoreSession,
   clearPendingProduct,
   getCustomerWaSession,
   MAX_ORDER_QUANTITY,
   MIN_ORDER_QUANTITY,
-  parseQuantityInput,
+  parseIntegerQuantityInput,
+  replaceCustomerCart,
   setActiveCustomerStore,
   setPendingProductForQuantity,
+  upsertCustomerCartItem,
+  type CustomerCartItem,
 } from "./wa-customer-session";
 import { multimodalAIService } from "@/services/ai/multimodal-service";
 import { ledgerAndAdvisorService } from "@/services/ai/weekly-advisor";
@@ -678,8 +682,14 @@ async function sendMerchantCatalog(
     username?: string | null;
     businessName?: string | null;
     name?: string | null;
-    products: { id: string; name: string; price: number; description: string | null }[];
-  }
+    products: {
+      id: string;
+      name: string;
+      price: number;
+      description: string | null;
+    }[];
+  },
+  cart: CustomerCartItem[] = []
 ) {
   const shopName = getStoreDisplayName(merchant);
   if (!merchant.products.length) {
@@ -689,17 +699,63 @@ async function sendMerchantCatalog(
     );
   }
 
-  const rows = merchant.products.slice(0, 10).map((p) => ({
-    id: `ORDER_PRODUCT_${p.id}`,
-    title: p.name.slice(0, 24),
-    description: p.description
-      ? `${formatRupiah(p.price)} - ${p.description}`.slice(0, 72)
-      : formatRupiah(p.price),
-  }));
+  const cartByProductId = new Map(cart.map((item) => [item.productId, item]));
+
+  const rows = merchant.products.slice(0, 10).map((p) => {
+    const inCart = cartByProductId.get(p.id);
+    const priceLabel = formatRupiah(p.price);
+    const baseDesc = p.description
+      ? `${priceLabel} - ${p.description}`
+      : priceLabel;
+    const description = inCart
+      ? `${priceLabel} | Di keranjang: ${inCart.quantity}x`
+      : baseDesc;
+
+    return {
+      id: `ORDER_PRODUCT_${p.id}`,
+      title: p.name.slice(0, 24),
+      description: description.slice(0, 72),
+    };
+  });
+
+  let bodyText: string;
+  if (cart.length > 0) {
+    const subtotal = cart.reduce(
+      (sum, item) => sum + item.unitPrice * item.quantity,
+      0
+    );
+    const cartSummaryLines = cart
+      .slice(0, 6)
+      .map(
+        (item, idx) =>
+          `${idx + 1}. ${item.name} x${item.quantity} (${formatRupiah(item.unitPrice * item.quantity)})`
+      );
+    if (cart.length > 6) {
+      cartSummaryLines.push(`...dan ${cart.length - 6} menu lainnya.`);
+    }
+
+    bodyText = [
+      `*Keranjang Anda di ${shopName}:*`,
+      ...cartSummaryLines,
+      `*Subtotal: ${formatRupiah(subtotal)}*`,
+      "",
+      `Pilih menu lain di bawah untuk ditambah ke keranjang (atau pilih menu yang sama untuk ubah jumlah).`,
+      `Jika sudah fix, ketik *bayar* atau *keranjang*.`,
+    ].join("\n");
+  } else {
+    bodyText = [
+      `Halo! Selamat datang di *${shopName}*.`,
+      "",
+      `*Cara memesan:*`,
+      `1. Tekan *Pilih Menu* di bawah lalu pilih produk.`,
+      `2. Balas dengan *angka jumlah* (contoh: *2*).`,
+      `3. Anda bisa tambah menu lain lagi, lalu tekan *Fix & Bayar* jika semua sudah sesuai.`,
+    ].join("\n");
+  }
 
   return sendWhatsAppInteractiveMessage(
     to,
-    `Halo! Selamat datang di *${shopName}*.\nSilakan pilih menu di bawah ini untuk memesan:`,
+    bodyText,
     "Pilih Menu",
     [{ title: `Menu ${shopName}`.slice(0, 24), rows }],
     shopName
@@ -747,80 +803,234 @@ const SWITCH_STORE_COMMANDS = new Set([
   "pilih toko",
 ]);
 
-const CONFIRM_ORDER_COMMANDS = new Set([
-  "bayar",
-  "lanjut",
-  "pesan",
-  "checkout",
-  "konfirmasi",
-  "ok",
-  "oke",
-  "ya",
+const MENU_COMMANDS = new Set([
+  "menu",
+  "beli",
+  "tambah",
+  "tambah menu",
+  "pesan lagi",
 ]);
 
-async function sendQuantityStepperCard(
+const CART_VIEW_COMMANDS = new Set([
+  "keranjang",
+  "cek keranjang",
+  "lihat keranjang",
+  "cek",
+  "cart",
+]);
+
+const CHECKOUT_COMMANDS = new Set([
+  "bayar",
+  "fix",
+  "fix bayar",
+  "selesai",
+  "checkout",
+  "lanjut",
+  "lanjut bayar",
+  "konfirmasi",
+]);
+
+const CLEAR_CART_COMMANDS = new Set([
+  "batal",
+  "cancel",
+  "reset",
+  "kosongkan",
+  "ulang",
+]);
+
+async function sendQuantityPrompt(
   to: string,
   product: CustomerOrderProduct,
-  quantity: number,
-  note?: string
+  existingCartItem?: CustomerCartItem
 ) {
   const shopName = getStoreDisplayName(product.user);
   const unitPrice = Math.round(product.price);
-  const totalAmount = unitPrice * quantity;
 
-  const lines = [
-    `Toko: *${shopName}*`,
-    `Harga satuan: ${formatRupiah(unitPrice)}`,
-    `Jumlah: *${quantity}x*`,
-    `Total: *${formatRupiah(totalAmount)}*`,
-  ];
+  if (existingCartItem) {
+    return sendWhatsAppMessage(
+      to,
+      [
+        `Anda memilih: *${product.name}* (${shopName})`,
+        `Harga satuan: *${formatRupiah(unitPrice)}*`,
+        `Saat ini di keranjang: *${existingCartItem.quantity}x*`,
+        "",
+        `Ketik *angka bulat* baru untuk mengubah jumlahnya (contoh: *3*), atau ketik *0* untuk menghapus item ini dari keranjang.`,
+        `_Ketik *batal* untuk kembali tanpa mengubah keranjang._`,
+      ].join("\n")
+    );
+  }
 
+  return sendWhatsAppMessage(
+    to,
+    [
+      `Anda memilih: *${product.name}* (${shopName})`,
+      `Harga satuan: *${formatRupiah(unitPrice)}*`,
+      "",
+      `Silakan ketik *angka bulat* untuk jumlah yang ingin dipesan (contoh: ketik *1*, *2*, atau *5*).`,
+      `_Ketik *batal* untuk kembali ke menu._`,
+    ].join("\n")
+  );
+}
+
+async function sendCartReviewCard(
+  to: string,
+  shopName: string,
+  cart: CustomerCartItem[],
+  note?: string
+) {
+  const totalQty = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const grandTotal = cart.reduce(
+    (sum, item) => sum + item.unitPrice * item.quantity,
+    0
+  );
+
+  const itemLines = cart
+    .slice(0, 10)
+    .map(
+      (item, idx) =>
+        `${idx + 1}. *${item.name}* x${item.quantity} = ${formatRupiah(item.unitPrice * item.quantity)}`
+    );
+
+  if (cart.length > 10) {
+    itemLines.push(`...dan ${cart.length - 10} menu lainnya.`);
+  }
+
+  const lines: string[] = [];
   if (note) {
-    lines.push("", `_${note}_`);
+    lines.push(`_${note}_`, "");
   }
 
   lines.push(
+    `*Daftar Pesanan Anda:*`,
+    ...itemLines,
     "",
-    `Atur jumlah dengan tombol *- 1* / *+ 1*, ketik angka manual (misal: *5*), atau tekan *Bayar (${quantity}x)*.`
+    `*Total (${totalQty} item): ${formatRupiah(grandTotal)}*`,
+    "",
+    `Jika ingin pesan menu lain, tekan *Tambah Menu*.`,
+    `Jika semua pesanan sudah fix, tekan *Fix & Bayar*.`,
+    `_Tips: ketik *hapus 1* untuk menghapus item nomor 1._`
   );
 
   return sendWhatsAppReplyButtons(
     to,
     lines.join("\n"),
     [
-      { id: `QTY_DEC_${product.id}_${quantity}`, title: "- 1" },
-      { id: `QTY_INC_${product.id}_${quantity}`, title: "+ 1" },
-      { id: `QTY_PAY_${product.id}_${quantity}`, title: `Bayar (${quantity}x)` },
+      { id: "CART_ADD_MORE", title: "Tambah Menu" },
+      { id: "CART_CHECKOUT", title: "Fix & Bayar" },
+      { id: "CART_CLEAR", title: "Batal / Ulang" },
     ],
-    product.name.slice(0, 60),
-    `Ketik "batal" untuk kembali ke menu`
+    `Keranjang - ${shopName}`.slice(0, 60),
+    "Pastikan pesanan sudah fix sebelum bayar"
   );
 }
 
-async function createCustomerProductOrder(
-  from: string,
-  product: CustomerOrderProduct,
-  quantity: number
-) {
-  const shopName = getStoreDisplayName(product.user);
-  const unitPrice = Math.round(product.price);
-  const totalAmount = unitPrice * quantity;
+async function loadMerchantWithActiveProducts(merchantId: string) {
+  return prisma.user.findUnique({
+    where: { id: merchantId },
+    include: {
+      products: {
+        where: { active: true },
+        take: 10,
+        orderBy: { createdAt: "desc" },
+      },
+    },
+  });
+}
 
-  // Always bind Order.userId to the product's actual merchant owner
+async function checkoutCustomerCart(
+  from: string,
+  merchantId: string,
+  cart: CustomerCartItem[]
+) {
+  if (!cart.length) {
+    const merchant = await loadMerchantWithActiveProducts(merchantId);
+    if (merchant && merchant.products.length > 0) {
+      await sendWhatsAppMessage(
+        from,
+        "Keranjang Anda masih kosong. Silakan pilih menu terlebih dahulu."
+      );
+      return sendMerchantCatalog(from, merchant, []);
+    }
+    return sendWhatsAppMessage(
+      from,
+      "Keranjang Anda masih kosong. Ketik *beli* untuk melihat menu."
+    );
+  }
+
+  const merchant = await loadMerchantWithActiveProducts(merchantId);
+  if (!merchant) {
+    await clearCustomerStoreSession(from);
+    return sendWhatsAppMessage(
+      from,
+      "Maaf, toko tidak ditemukan. Ketik *halo* untuk memilih toko kembali."
+    );
+  }
+
+  const shopName = getStoreDisplayName(merchant);
+
+  // Re-verify all cart products against DB for active status and authoritative prices
+  const dbProducts = await prisma.product.findMany({
+    where: {
+      id: { in: cart.map((c) => c.productId) },
+      userId: merchant.id,
+      active: true,
+    },
+  });
+  const productMap = new Map(dbProducts.map((p) => [p.id, p]));
+
+  const verifiedItems: CustomerCartItem[] = [];
+  const unavailableNames: string[] = [];
+
+  for (const item of cart) {
+    const dbProduct = productMap.get(item.productId);
+    if (!dbProduct) {
+      unavailableNames.push(item.name);
+      continue;
+    }
+    verifiedItems.push({
+      productId: dbProduct.id,
+      name: dbProduct.name,
+      unitPrice: Math.round(dbProduct.price),
+      quantity: item.quantity,
+    });
+  }
+
+  if (unavailableNames.length > 0) {
+    await replaceCustomerCart(from, merchant.id, verifiedItems);
+    if (verifiedItems.length === 0) {
+      await sendWhatsAppMessage(
+        from,
+        `Maaf, produk berikut sudah tidak tersedia: ${unavailableNames.join(", ")}. Silakan pilih menu lain.`
+      );
+      return sendMerchantCatalog(from, merchant, []);
+    }
+
+    return sendCartReviewCard(
+      from,
+      shopName,
+      verifiedItems,
+      `Produk berikut sudah tidak tersedia dan dihapus otomatis: ${unavailableNames.join(", ")}. Periksa kembali pesanan sebelum bayar.`
+    );
+  }
+
+  const totalAmount = verifiedItems.reduce(
+    (sum, item) => sum + item.unitPrice * item.quantity,
+    0
+  );
+
+  // Create one multi-item Order bound to the merchant
   const order = await prisma.order.create({
     data: {
-      userId: product.userId,
+      userId: merchant.id,
       customerPhone: from,
       totalAmount,
       status: "PENDING",
       items: {
-        create: [
-          {
-            productId: product.id,
-            quantity,
-            price: unitPrice,
-          },
-        ],
+        create: verifiedItems.map((item) => ({
+          productId: item.productId,
+          quantity: item.quantity,
+          price: item.unitPrice,
+        })),
       },
     },
   });
@@ -829,14 +1039,12 @@ async function createCustomerProductOrder(
     order.id,
     totalAmount,
     { first_name: "Customer", phone: from },
-    [
-      {
-        id: product.id,
-        price: unitPrice,
-        quantity,
-        name: product.name,
-      },
-    ]
+    verifiedItems.map((item) => ({
+      id: item.productId,
+      price: item.unitPrice,
+      quantity: item.quantity,
+      name: item.name,
+    }))
   );
 
   if (!paymentLink) {
@@ -846,7 +1054,7 @@ async function createCustomerProductOrder(
     });
     return sendWhatsAppMessage(
       from,
-      "Maaf, terjadi kesalahan saat membuat link pembayaran."
+      "Maaf, terjadi kesalahan saat membuat link pembayaran. Silakan tekan *Fix & Bayar* lagi."
     );
   }
 
@@ -855,8 +1063,8 @@ async function createCustomerProductOrder(
     data: { paymentLink },
   });
 
-  // Clear pending quantity while keeping the 1-hour sticky store session active
-  await clearPendingProduct(from, product.userId);
+  // Empty cart after checkout while keeping the 1-hour sticky store session alive
+  await clearCustomerCart(from, merchant.id);
 
   const expiredAt = new Date(Date.now() + 30 * 60 * 1000);
   const expiredTime = expiredAt.toLocaleTimeString("id-ID", {
@@ -865,13 +1073,19 @@ async function createCustomerProductOrder(
     timeZone: "Asia/Jakarta",
   });
 
+  const itemSummaryLines = verifiedItems.map(
+    (item) =>
+      `• *${item.name}* x${item.quantity} (${formatRupiah(item.unitPrice * item.quantity)})`
+  );
+
   return sendWhatsAppMessage(
     from,
     [
-      `Pesanan *${product.name}* x${quantity} di *${shopName}* berhasil dibuat (#${order.id.slice(-8)}).`,
-      `Harga satuan: ${formatRupiah(unitPrice)}`,
-      `Jumlah: *${quantity}x*`,
-      `Total: *${formatRupiah(totalAmount)}*`,
+      `🧾 *Pesanan di ${shopName} berhasil dibuat (#${order.id.slice(-8)})*`,
+      "",
+      ...itemSummaryLines,
+      "",
+      `*Total Pembayaran: ${formatRupiah(totalAmount)}*`,
       "",
       `Selesaikan pembayaran via QRIS, Virtual Account, atau E-Wallet:`,
       paymentLink,
@@ -921,13 +1135,19 @@ async function handleCustomerMessage(from: string, messageData: any) {
       const matchedMerchant = matchStoreQuery(activeMerchants, query);
 
       if (matchedMerchant) {
-        await setActiveCustomerStore(from, matchedMerchant.id);
-        return sendMerchantCatalog(from, matchedMerchant);
+        const updatedSession = await setActiveCustomerStore(
+          from,
+          matchedMerchant.id
+        );
+        return sendMerchantCatalog(from, matchedMerchant, updatedSession.cart);
       }
 
       if (activeMerchants.length === 1) {
-        await setActiveCustomerStore(from, activeMerchants[0].id);
-        return sendMerchantCatalog(from, activeMerchants[0]);
+        const updatedSession = await setActiveCustomerStore(
+          from,
+          activeMerchants[0].id
+        );
+        return sendMerchantCatalog(from, activeMerchants[0], updatedSession.cart);
       }
 
       return sendStoreSelector(
@@ -948,87 +1168,206 @@ async function handleCustomerMessage(from: string, messageData: any) {
     }
 
     const session = await getCustomerWaSession(from);
+    const stickyMerchant = session?.merchantId
+      ? activeMerchants.find((m) => m.id === session.merchantId) ?? null
+      : null;
 
-    // 3. Pending quantity reply / manual integer input after customer picked a product
+    // 3. Awaiting integer quantity input for the selected product
     if (session?.pendingProductId) {
       if (lower === "batal" || lower === "cancel") {
-        await clearPendingProduct(from, session.merchantId);
-        const stickyMerchant = activeMerchants.find(
-          (m) => m.id === session.merchantId
-        );
+        const updated = await clearPendingProduct(from, session.merchantId);
         if (stickyMerchant) {
-          return sendMerchantCatalog(from, stickyMerchant);
+          if (updated && updated.cart.length > 0) {
+            return sendCartReviewCard(
+              from,
+              getStoreDisplayName(stickyMerchant),
+              updated.cart,
+              "Penambahan menu dibatalkan."
+            );
+          }
+          return sendMerchantCatalog(from, stickyMerchant, []);
         }
-      } else if (CONFIRM_ORDER_COMMANDS.has(lower)) {
-        const product = await prisma.product.findUnique({
-          where: { id: session.pendingProductId },
-          include: { user: true },
-        });
+      }
 
-        if (!product || !product.active) {
-          await clearPendingProduct(from, session.merchantId);
+      if (MENU_COMMANDS.has(lower)) {
+        const updated = await clearPendingProduct(from, session.merchantId);
+        if (stickyMerchant) {
+          return sendMerchantCatalog(from, stickyMerchant, updated?.cart ?? []);
+        }
+      }
+
+      if (CART_VIEW_COMMANDS.has(lower) && session.cart.length > 0 && stickyMerchant) {
+        const updated = await clearPendingProduct(from, session.merchantId);
+        return sendCartReviewCard(
+          from,
+          getStoreDisplayName(stickyMerchant),
+          updated?.cart ?? session.cart
+        );
+      }
+
+      if (CHECKOUT_COMMANDS.has(lower) && session.cart.length > 0) {
+        const updated = await clearPendingProduct(from, session.merchantId);
+        return checkoutCustomerCart(
+          from,
+          session.merchantId,
+          updated?.cart ?? session.cart
+        );
+      }
+
+      const product = await prisma.product.findUnique({
+        where: { id: session.pendingProductId },
+        include: { user: true },
+      });
+
+      if (!product || !product.active) {
+        await clearPendingProduct(from, session.merchantId);
+        return sendWhatsAppMessage(
+          from,
+          "Maaf, produk tidak ditemukan atau sudah tidak tersedia."
+        );
+      }
+
+      const existingInCart = session.cart.find(
+        (c) => c.productId === product.id
+      );
+      const qtyInput = parseIntegerQuantityInput(body);
+
+      if (!qtyInput.matched) {
+        return sendWhatsAppMessage(
+          from,
+          [
+            `Mohon masukkan *angka bulat* saja untuk jumlah *${product.name}* (contoh: *1*, *2*, atau *5*).`,
+            existingInCart
+              ? `Ketik *0* untuk menghapus item ini, atau ketik *batal* untuk kembali.`
+              : `Ketik *batal* untuk kembali ke menu.`,
+          ].join("\n")
+        );
+      }
+
+      if (qtyInput.quantity === null) {
+        return sendWhatsAppMessage(
+          from,
+          `Jumlah pesanan harus berupa angka bulat antara ${MIN_ORDER_QUANTITY} sampai ${MAX_ORDER_QUANTITY} (contoh: *1*, *2*, atau *5*).`
+        );
+      }
+
+      if (qtyInput.quantity === 0) {
+        if (!existingInCart) {
           return sendWhatsAppMessage(
             from,
-            "Maaf, produk tidak ditemukan atau sudah tidak tersedia."
+            `Jumlah minimal untuk memesan *${product.name}* adalah *${MIN_ORDER_QUANTITY}*. Silakan ketik angka (contoh: *1* atau *2*) atau ketik *batal*.`
           );
         }
 
-        const currentQty = session.pendingQuantity ?? MIN_ORDER_QUANTITY;
-        return createCustomerProductOrder(from, product, currentQty);
-      } else {
-        const qtyInput = parseQuantityInput(body);
-        if (qtyInput.matched) {
-          if (qtyInput.quantity === null) {
-            return sendWhatsAppMessage(
-              from,
-              `Jumlah pesanan harus antara ${MIN_ORDER_QUANTITY} sampai ${MAX_ORDER_QUANTITY}. Silakan ketik angka yang valid atau ketik *batal* untuk kembali ke menu.`
-            );
-          }
+        const updated = await upsertCustomerCartItem(from, product.userId, {
+          productId: product.id,
+          name: product.name,
+          unitPrice: product.price,
+          quantity: 0,
+        });
 
-          const product = await prisma.product.findUnique({
-            where: { id: session.pendingProductId },
-            include: { user: true },
-          });
-
-          if (!product || !product.active) {
-            await clearPendingProduct(from, session.merchantId);
-            return sendWhatsAppMessage(
-              from,
-              "Maaf, produk tidak ditemukan atau sudah tidak tersedia."
-            );
-          }
-
-          await setPendingProductForQuantity(
+        const shopName = getStoreDisplayName(product.user);
+        if (updated.cart.length > 0) {
+          return sendCartReviewCard(
             from,
-            product.userId,
-            product.id,
-            qtyInput.quantity
+            shopName,
+            updated.cart,
+            `${product.name} dihapus dari keranjang.`
           );
-          return sendQuantityStepperCard(from, product, qtyInput.quantity);
         }
 
-        // Non-numeric message (e.g. "beli", "menu", etc.) exits pending qty mode and falls through to sticky store menu
-        await clearPendingProduct(from, session.merchantId);
+        await sendWhatsAppMessage(
+          from,
+          `*${product.name}* dihapus. Keranjang Anda sekarang kosong.`
+        );
+        if (stickyMerchant) {
+          return sendMerchantCatalog(from, stickyMerchant, []);
+        }
+        return true;
       }
+
+      const updated = await upsertCustomerCartItem(from, product.userId, {
+        productId: product.id,
+        name: product.name,
+        unitPrice: product.price,
+        quantity: qtyInput.quantity,
+      });
+
+      const shopName = getStoreDisplayName(product.user);
+      const actionNote = existingInCart
+        ? `Jumlah ${product.name} diperbarui menjadi ${qtyInput.quantity}x.`
+        : `${product.name} (${qtyInput.quantity}x) ditambahkan ke keranjang.`;
+
+      return sendCartReviewCard(from, shopName, updated.cart, actionNote);
     }
 
-    // 4. Active 1-hour sticky store session -> always reopen this store's menu on any text ("beli", etc.)
-    if (session?.merchantId) {
-      const stickyMerchant = activeMerchants.find(
-        (m) => m.id === session.merchantId
-      );
-      if (stickyMerchant) {
-        return sendMerchantCatalog(from, stickyMerchant);
+    // 4. Cart management commands when customer has items in cart
+    if (session && stickyMerchant && session.cart.length > 0) {
+      const shopName = getStoreDisplayName(stickyMerchant);
+
+      const removeMatch = body.match(/^hapus\s+(\d+)$/i);
+      if (removeMatch) {
+        const itemNumber = Number.parseInt(removeMatch[1], 10);
+        if (itemNumber >= 1 && itemNumber <= session.cart.length) {
+          const removed = session.cart[itemNumber - 1];
+          const remaining = session.cart.filter((_, idx) => idx !== itemNumber - 1);
+          await replaceCustomerCart(from, stickyMerchant.id, remaining);
+
+          if (remaining.length > 0) {
+            return sendCartReviewCard(
+              from,
+              shopName,
+              remaining,
+              `${removed.name} dihapus dari keranjang.`
+            );
+          }
+
+          await sendWhatsAppMessage(
+            from,
+            `*${removed.name}* dihapus. Keranjang Anda sekarang kosong.`
+          );
+          return sendMerchantCatalog(from, stickyMerchant, []);
+        }
+
+        return sendWhatsAppMessage(
+          from,
+          `Nomor item tidak ditemukan. Ketik *hapus 1* sampai *hapus ${session.cart.length}*, atau ketik *keranjang* untuk melihat daftar pesanan.`
+        );
       }
+
+      if (CHECKOUT_COMMANDS.has(lower)) {
+        return checkoutCustomerCart(from, stickyMerchant.id, session.cart);
+      }
+
+      if (CART_VIEW_COMMANDS.has(lower)) {
+        return sendCartReviewCard(from, shopName, session.cart);
+      }
+
+      if (CLEAR_CART_COMMANDS.has(lower)) {
+        await clearCustomerCart(from, stickyMerchant.id);
+        await sendWhatsAppMessage(
+          from,
+          "Pesanan di keranjang berhasil dibatalkan. Silakan pilih menu kembali jika ingin memesan."
+        );
+        return sendMerchantCatalog(from, stickyMerchant, []);
+      }
+
+      // Any other text ("beli", "menu", "tambah", "halo", etc.) opens this store's menu with cart summary
+      return sendMerchantCatalog(from, stickyMerchant, session.cart);
     }
 
-    // 5. Only 1 active merchant -> jump straight to catalog without extra tap
+    // 5. Active 1-hour sticky store session (empty cart) -> reopen this store's menu on any text ("beli", etc.)
+    if (stickyMerchant) {
+      return sendMerchantCatalog(from, stickyMerchant, []);
+    }
+
+    // 6. Only 1 active merchant -> jump straight to catalog without extra tap
     if (activeMerchants.length === 1) {
       await setActiveCustomerStore(from, activeMerchants[0].id);
-      return sendMerchantCatalog(from, activeMerchants[0]);
+      return sendMerchantCatalog(from, activeMerchants[0], []);
     }
 
-    // 6. Multiple active merchants & no active store session -> show interactive store picker
+    // 7. Multiple active merchants & no active store session -> show interactive store picker
     return sendStoreSelector(from, activeMerchants);
   }
 
@@ -1038,82 +1377,74 @@ async function handleCustomerMessage(from: string, messageData: any) {
   ) {
     const buttonId: string = messageData.interactive.button_reply.id || "";
 
-    const qtyBtnMatch = buttonId.match(/^QTY_(INC|DEC|PAY)_(.+)_(\d+)$/);
-    if (qtyBtnMatch) {
-      const action = qtyBtnMatch[1] as "INC" | "DEC" | "PAY";
-      const productId = qtyBtnMatch[2];
-      const buttonQty = Number.parseInt(qtyBtnMatch[3], 10);
-
-      const product = await prisma.product.findUnique({
-        where: { id: productId },
-        include: { user: true },
-      });
-
-      if (!product || !product.active) {
-        await clearPendingProduct(from);
+    if (buttonId === "CART_ADD_MORE") {
+      const session = await getCustomerWaSession(from);
+      if (!session) {
         return sendWhatsAppMessage(
           from,
-          "Maaf, produk tidak ditemukan atau sudah tidak tersedia."
+          "Sesi toko Anda telah berakhir. Ketik *beli* untuk memilih toko kembali."
         );
       }
 
-      if (action === "PAY") {
-        const finalQty =
-          Number.isInteger(buttonQty) &&
-          buttonQty >= MIN_ORDER_QUANTITY &&
-          buttonQty <= MAX_ORDER_QUANTITY
-            ? buttonQty
-            : MIN_ORDER_QUANTITY;
-        return createCustomerProductOrder(from, product, finalQty);
+      const updated = await clearPendingProduct(from, session.merchantId);
+      const merchant = await loadMerchantWithActiveProducts(session.merchantId);
+      if (!merchant || merchant.products.length === 0) {
+        return sendWhatsAppMessage(
+          from,
+          "Maaf, toko tersebut sedang tidak memiliki produk aktif."
+        );
       }
 
+      return sendMerchantCatalog(from, merchant, updated?.cart ?? session.cart);
+    }
+
+    if (buttonId === "CART_CHECKOUT") {
       const session = await getCustomerWaSession(from);
-      const baseQty =
-        session?.pendingProductId === product.id && session.pendingQuantity
-          ? session.pendingQuantity
-          : Number.isInteger(buttonQty) && buttonQty >= MIN_ORDER_QUANTITY
-          ? buttonQty
-          : MIN_ORDER_QUANTITY;
-
-      if (action === "INC") {
-        const nextQty = Math.min(MAX_ORDER_QUANTITY, baseQty + 1);
-        const note =
-          baseQty >= MAX_ORDER_QUANTITY
-            ? `Jumlah maksimal ${MAX_ORDER_QUANTITY}x.`
-            : undefined;
-        await setPendingProductForQuantity(
+      if (!session || session.cart.length === 0) {
+        return sendWhatsAppMessage(
           from,
-          product.userId,
-          product.id,
-          nextQty
-        );
-        return sendQuantityStepperCard(from, product, nextQty, note);
-      }
-
-      // action === "DEC"
-      if (baseQty <= MIN_ORDER_QUANTITY) {
-        await setPendingProductForQuantity(
-          from,
-          product.userId,
-          product.id,
-          MIN_ORDER_QUANTITY
-        );
-        return sendQuantityStepperCard(
-          from,
-          product,
-          MIN_ORDER_QUANTITY,
-          "Jumlah minimal adalah 1x. Ketik batal untuk kembali ke menu."
+          "Keranjang Anda masih kosong atau sesi telah berakhir. Ketik *beli* untuk melihat menu."
         );
       }
 
-      const nextQty = baseQty - 1;
-      await setPendingProductForQuantity(
+      return checkoutCustomerCart(from, session.merchantId, session.cart);
+    }
+
+    if (buttonId === "CART_CLEAR") {
+      const session = await getCustomerWaSession(from);
+      if (!session) {
+        return sendWhatsAppMessage(
+          from,
+          "Keranjang Anda sudah kosong. Ketik *beli* untuk mulai memesan."
+        );
+      }
+
+      await clearCustomerCart(from, session.merchantId);
+      const merchant = await loadMerchantWithActiveProducts(session.merchantId);
+      await sendWhatsAppMessage(
         from,
-        product.userId,
-        product.id,
-        nextQty
+        "Keranjang pesanan berhasil dibatalkan."
       );
-      return sendQuantityStepperCard(from, product, nextQty);
+      if (merchant && merchant.products.length > 0) {
+        return sendMerchantCatalog(from, merchant, []);
+      }
+      return true;
+    }
+
+    // Legacy stepper buttons from previous messages
+    if (/^QTY_(INC|DEC|PAY)_/.test(buttonId)) {
+      const session = await getCustomerWaSession(from);
+      await sendWhatsAppMessage(
+        from,
+        "Alur pemesanan telah diperbarui: pilih produk dari menu lalu ketik angka jumlahnya langsung, dan Anda bisa menambahkan beberapa menu sebelum bayar."
+      );
+      if (session?.merchantId) {
+        const merchant = await loadMerchantWithActiveProducts(session.merchantId);
+        if (merchant && merchant.products.length > 0) {
+          return sendMerchantCatalog(from, merchant, session.cart);
+        }
+      }
+      return true;
     }
   }
 
@@ -1125,16 +1456,7 @@ async function handleCustomerMessage(from: string, messageData: any) {
 
     if (selectedId.startsWith("SELECT_STORE_")) {
       const merchantId = selectedId.replace("SELECT_STORE_", "");
-      const merchant = await prisma.user.findUnique({
-        where: { id: merchantId },
-        include: {
-          products: {
-            where: { active: true },
-            take: 10,
-            orderBy: { createdAt: "desc" },
-          },
-        },
-      });
+      const merchant = await loadMerchantWithActiveProducts(merchantId);
 
       if (!merchant || merchant.products.length === 0) {
         return sendWhatsAppMessage(
@@ -1143,24 +1465,14 @@ async function handleCustomerMessage(from: string, messageData: any) {
         );
       }
 
-      await setActiveCustomerStore(from, merchant.id);
-      return sendMerchantCatalog(from, merchant);
+      const updatedSession = await setActiveCustomerStore(from, merchant.id);
+      return sendMerchantCatalog(from, merchant, updatedSession.cart);
     }
 
     if (selectedId.startsWith("BACK_TO_MENU_")) {
       const merchantId = selectedId.replace("BACK_TO_MENU_", "");
-      await clearPendingProduct(from, merchantId);
-
-      const merchant = await prisma.user.findUnique({
-        where: { id: merchantId },
-        include: {
-          products: {
-            where: { active: true },
-            take: 10,
-            orderBy: { createdAt: "desc" },
-          },
-        },
-      });
+      const updated = await clearPendingProduct(from, merchantId);
+      const merchant = await loadMerchantWithActiveProducts(merchantId);
 
       if (!merchant || merchant.products.length === 0) {
         return sendWhatsAppMessage(
@@ -1169,7 +1481,7 @@ async function handleCustomerMessage(from: string, messageData: any) {
         );
       }
 
-      return sendMerchantCatalog(from, merchant);
+      return sendMerchantCatalog(from, merchant, updated?.cart ?? []);
     }
 
     if (selectedId.startsWith("ORDER_PRODUCT_")) {
@@ -1186,15 +1498,18 @@ async function handleCustomerMessage(from: string, messageData: any) {
         );
       }
 
-      await setPendingProductForQuantity(
+      const updatedSession = await setPendingProductForQuantity(
         from,
         product.userId,
-        product.id,
-        MIN_ORDER_QUANTITY
+        product.id
       );
-      return sendQuantityStepperCard(from, product, MIN_ORDER_QUANTITY);
+      const existingCartItem = updatedSession.cart.find(
+        (c) => c.productId === product.id
+      );
+      return sendQuantityPrompt(from, product, existingCartItem);
     }
 
+    // Legacy quantity list reply support -> adds to cart and opens cart review
     if (selectedId.startsWith("ORDER_QTY_")) {
       const qtyMatch = selectedId.match(/^ORDER_QTY_(.+)_(\d+)$/);
       if (!qtyMatch) {
@@ -1206,7 +1521,6 @@ async function handleCustomerMessage(from: string, messageData: any) {
 
       const productId = qtyMatch[1];
       const quantity = Number.parseInt(qtyMatch[2], 10);
-
       if (
         !Number.isInteger(quantity) ||
         quantity < MIN_ORDER_QUANTITY ||
@@ -1231,7 +1545,19 @@ async function handleCustomerMessage(from: string, messageData: any) {
         );
       }
 
-      return createCustomerProductOrder(from, product, quantity);
+      const updated = await upsertCustomerCartItem(from, product.userId, {
+        productId: product.id,
+        name: product.name,
+        unitPrice: product.price,
+        quantity,
+      });
+
+      return sendCartReviewCard(
+        from,
+        getStoreDisplayName(product.user),
+        updated.cart,
+        `${product.name} (${quantity}x) ditambahkan ke keranjang.`
+      );
     }
   }
 
