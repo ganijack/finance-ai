@@ -9,7 +9,9 @@ import {
 } from "./whatsapp";
 import { generateMidtransPayment } from "./midtrans";
 import { formatRupiah } from "./mdr";
-import { aiBridge, isPrismaUniqueViolation } from "./ai-bridge";
+import { isPrismaUniqueViolation } from "./ai-bridge";
+import { multimodalAIService } from "@/services/ai/multimodal-service";
+import { ledgerAndAdvisorService } from "@/services/ai/weekly-advisor";
 import type { ExtractedBookkeepingResult } from "@/types/contracts";
 
 const DRAFT_EXPIRY_MS = 30 * 60 * 1000;
@@ -209,7 +211,7 @@ async function handleMerchantApprove(
     );
   }
 
-  const cogsAlerts = await aiBridge.checkAndRecordCogsHikes(
+  const cogsAlerts = await multimodalAIService.checkAndRecordCogsHikes(
     merchant.id,
     draft.items,
     draft.storeName,
@@ -232,61 +234,58 @@ async function handleMerchantSummaryCommand(
   merchant: MerchantWithSettings,
   from: string
 ) {
-  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-  const rows = await prisma.expense.findMany({
-    where: {
-      userId: merchant.id,
-      entityType: "BUSINESS",
-      date: { gte: sevenDaysAgo },
-    },
+  const endDate = new Date();
+  const startDate = new Date(endDate.getTime() - 7 * 24 * 60 * 60 * 1000);
+  const stmt = await ledgerAndAdvisorService.getDeterministicStatement({
+    userId: merchant.id,
+    startDate,
+    endDate,
+    entityType: "BUSINESS",
   });
 
-  let grossSales = 0;
-  let otherIncome = 0;
-  let totalMdr = 0;
-  let totalCogs = 0;
-  let totalOps = 0;
-
-  for (const r of rows) {
-    if (r.type === "INCOME") {
-      if (r.accountingGroup === "SALES" || r.source === "WA_COMMERCE") {
-        grossSales += r.amount;
-      } else {
-        otherIncome += r.amount;
-      }
-    } else {
-      if (r.accountingGroup === "MDR_FEE" || r.source === "MIDTRANS_MDR") {
-        totalMdr += r.amount;
-      } else if (r.accountingGroup === "COGS") {
-        totalCogs += r.amount;
-      } else {
-        totalOps += r.amount;
-      }
-    }
-  }
-
-  const netSales = grossSales - totalMdr;
-  const grossProfit = netSales - totalCogs;
-  const netProfit = grossSales + otherIncome - totalMdr - totalCogs - totalOps;
   const shopName = merchant.businessName || merchant.name || "Usaha Anda";
 
   const summaryMsg = [
     `📊 *Ringkasan 7 Hari Terakhir - ${shopName}*`,
     `(Kalkulasi Deterministik FinanceAI)`,
     "",
-    `• Penjualan Kotor: ${formatRupiah(grossSales)}`,
-    `• Potongan MDR Gateway: -${formatRupiah(totalMdr)}`,
-    `• *Penjualan Bersih (Bank): ${formatRupiah(netSales)}*`,
-    `• Pemasukan Lainnya: ${formatRupiah(otherIncome)}`,
-    `• HPP / Bahan Baku: -${formatRupiah(totalCogs)}`,
-    `• Laba Kotor: ${formatRupiah(grossProfit)}`,
-    `• Biaya Operasional: -${formatRupiah(totalOps)}`,
+    `• Penjualan Kotor: ${formatRupiah(stmt.grossSales)}`,
+    `• Potongan MDR Gateway: -${formatRupiah(stmt.totalMdrFees)}`,
+    `• *Penjualan Bersih (Bank): ${formatRupiah(stmt.netSales)}*`,
+    `• Pemasukan Lainnya: ${formatRupiah(stmt.otherIncome)}`,
+    `• HPP / Bahan Baku: -${formatRupiah(stmt.totalCogs)}`,
+    `• Laba Kotor: ${formatRupiah(stmt.grossProfit)} (${stmt.grossMarginPercent.toFixed(1)}%)`,
+    `• Biaya Operasional: -${formatRupiah(stmt.operationalExpenses)}`,
     "",
-    `💰 *Laba Bersih: ${formatRupiah(netProfit)}*`,
-    `Total tercatat: ${rows.length} transaksi bisnis.`,
+    `💰 *Laba Bersih: ${formatRupiah(stmt.netProfit)}*`,
+    `Total tercatat: ${stmt.transactionCount} transaksi bisnis.`,
+    "",
+    `Ketik *advisor* untuk mendapatkan ringkasan & saran AI mingguan.`,
   ].join("\n");
 
   return sendWhatsAppMessage(from, summaryMsg);
+}
+
+async function handleMerchantWeeklyAdvisorCommand(
+  merchant: MerchantWithSettings,
+  from: string
+) {
+  await sendWhatsAppMessage(
+    from,
+    "🧠 Sedang menyusun analisis mingguan deterministik + saran AI..."
+  );
+  try {
+    const report = await ledgerAndAdvisorService.generateWeeklyAdvisorReport(
+      merchant.id
+    );
+    return sendWhatsAppMessage(from, report.aiSummaryMarkdown);
+  } catch (error) {
+    console.error("Failed generating weekly advisor report:", error);
+    return sendWhatsAppMessage(
+      from,
+      "Maaf, gagal menyusun laporan advisor mingguan saat ini. Ketik *laporan* untuk ringkasan cepat."
+    );
+  }
 }
 
 async function handleMerchantBillingCommand(
@@ -441,9 +440,13 @@ async function handleMerchantMessage(
           `2. 🎤 *Voice Note* -> catat transaksi tanpa ketik`,
           `3. 💬 *Chat Santai* -> misal: _"Beli minyak 2L 36rb, laku kopi 5 gelas 75rb"_`,
           `4. 🧾 *Buat Tagihan QRIS/VA* -> ketik: _tagih 0812xxx 50000 Kopi 2_`,
-          `5. 📊 *Laporan 7 Hari* -> ketik: _laporan_`,
+          `5. 📊 *Laporan 7 Hari* -> ketik: _laporan_ atau _advisor_`,
         ].join("\n")
       );
+    }
+
+    if (["advisor", "saran", "laporan minggu ini"].includes(lower)) {
+      return handleMerchantWeeklyAdvisorCommand(merchant, from);
     }
 
     if (["laporan", "ringkasan", "saldo", "report"].includes(lower)) {
@@ -477,7 +480,7 @@ async function handleMerchantMessage(
       try {
         const currentDraft =
           editingDraft.parsedPayload as unknown as ExtractedBookkeepingResult;
-        const revised = await aiBridge.applyMerchantEditInstruction(
+        const revised = await multimodalAIService.applyMerchantEditInstruction(
           currentDraft,
           body
         );
@@ -504,7 +507,7 @@ async function handleMerchantMessage(
 
     // Casual chat bookkeeping -> Gemini extraction -> HITL Preview
     try {
-      const extracted = await aiBridge.parseCasualChat(body);
+      const extracted = await multimodalAIService.parseCasualChat(body);
       if (extracted.items.length === 0) {
         return sendWhatsAppMessage(
           from,
@@ -548,7 +551,7 @@ async function handleMerchantMessage(
     }
 
     try {
-      const extracted = await aiBridge.parseReceiptBuffer(
+      const extracted = await multimodalAIService.parseReceiptBuffer(
         media.base64,
         media.mimeType
       );
@@ -598,7 +601,7 @@ async function handleMerchantMessage(
     }
 
     try {
-      const extracted = await aiBridge.parseVoiceNoteBuffer(
+      const extracted = await multimodalAIService.parseVoiceNoteBuffer(
         media.base64,
         media.mimeType
       );
