@@ -12,6 +12,7 @@ import {
   Lightbulb,
   MessageSquare,
   FileText,
+  FileSpreadsheet,
   CalendarDays,
   MessageSquarePlus,
   ShieldCheck,
@@ -39,6 +40,7 @@ const navItems: NavItem[] = [
   { href: "/insights", labelKey: "nav.aiInsights", icon: Lightbulb },
   { href: "/chat", labelKey: "nav.askAi", icon: MessageSquare },
   { href: "/analytics", labelKey: "nav.analytics", icon: BarChart3 },
+  { href: "/reports", labelKey: "nav.reports", icon: FileSpreadsheet },
   { href: "/wa-commerce", labelKey: "nav.waCommerce", icon: Store },
   { href: "/feedback", labelKey: "nav.feedback", icon: FileText },
   { href: "/settings", labelKey: "nav.settings", icon: Settings },
@@ -54,7 +56,7 @@ export function Sidebar({ isAdmin }: { isAdmin?: boolean }) {
     : navItems.filter((item) => item.href !== "/admin/dashboard");
 
   return (
-    <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-border/60 bg-card z-30">
+    <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-border/60 bg-card z-30 print:hidden">
       {/* Logo */}
       <div className="flex flex-col justify-center h-16 px-6 border-b border-border/60">
         <BrandLogo showSubtitle={true} />

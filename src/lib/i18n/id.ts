@@ -11,6 +11,7 @@ export const id: Translations = {
   "nav.aiInsights": "Insight AI",
   "nav.askAi": "Tanya AI",
   "nav.analytics": "Analisis",
+  "nav.reports": "Laporan",
   "nav.waCommerce": "WA Commerce",
   "nav.feedback": "Masukan",
   "nav.settings": "Pengaturan",

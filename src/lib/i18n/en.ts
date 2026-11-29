@@ -9,6 +9,7 @@ export const en = {
   "nav.aiInsights": "AI Insights",
   "nav.askAi": "Ask AI",
   "nav.analytics": "Analytics",
+  "nav.reports": "Reports",
   "nav.waCommerce": "WA Commerce",
   "nav.feedback": "Feedback",
   "nav.settings": "Settings",
