@@ -1,4 +1,19 @@
-import { ai, MODEL_NAME } from "./gemini";
+import { ai, getAIClient, MODEL_NAME } from "./gemini";
+import {
+  getTodayDateString,
+  normalizeBookkeepingResult,
+  normalizeMimeType,
+  safeParseAIJson,
+  stripBase64DataUrlPrefix,
+} from "./normalizer";
+import {
+  getReceiptLineItemPrompt,
+  RECEIPT_LINE_ITEM_SYSTEM_PROMPT,
+} from "./prompts";
+import type {
+  AccountingGroup,
+  ExtractedBookkeepingResult,
+} from "@/types/contracts";
 
 export interface ReceiptItem {
   title: string;
@@ -14,6 +29,12 @@ export interface ParsedReceipt {
   items: ReceiptItem[];
   confidence: number;
 }
+
+const RECEIPT_ALLOWED_GROUPS: readonly AccountingGroup[] = [
+  "COGS",
+  "OPERATIONAL",
+  "OTHER",
+] as const;
 
 const RECEIPT_SYSTEM_PROMPT = `You are a financial AI assistant specialized in scanning and extracting data from receipts and invoices.
 Your goal is to parse the image or PDF provided and extract structured financial data into a precise JSON format.
@@ -102,5 +123,70 @@ export async function parseReceiptWithAI(
       throw new Error(error.message);
     }
     throw new Error("Failed to parse receipt using AI. The image may be blurry or unreadable.");
+  }
+}
+
+export async function parseReceiptBuffer(
+  base64Data: string,
+  mimeType: string
+): Promise<ExtractedBookkeepingResult> {
+  const cleanBase64 = stripBase64DataUrlPrefix(base64Data);
+  if (!cleanBase64) {
+    throw new Error("Receipt file data is empty.");
+  }
+
+  const normalizedMime = normalizeMimeType(mimeType);
+  if (!normalizedMime) {
+    throw new Error("Receipt MIME type is required.");
+  }
+
+  const client = getAIClient();
+  const currentDate = getTodayDateString();
+
+  try {
+    const response = await client.models.generateContent({
+      model: MODEL_NAME,
+      contents: [
+        {
+          inlineData: {
+            data: cleanBase64,
+            mimeType: normalizedMime,
+          },
+        },
+        getReceiptLineItemPrompt(currentDate),
+      ],
+      config: {
+        systemInstruction: RECEIPT_LINE_ITEM_SYSTEM_PROMPT,
+        temperature: 0.1,
+        responseMimeType: "application/json",
+      },
+    });
+
+    const responseText = response.text;
+    if (!responseText) {
+      throw new Error("Empty response from AI while parsing receipt.");
+    }
+
+    const parsed = safeParseAIJson<Record<string, unknown>>(responseText);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Invalid JSON structure returned by AI for receipt.");
+    }
+
+    return normalizeBookkeepingResult(parsed, {
+      channel: "WA_RECEIPT",
+      defaultDate: currentDate,
+      forceExpense: true,
+      allowedAccountingGroups: RECEIPT_ALLOWED_GROUPS,
+      filterNonItemReceiptLines: true,
+    });
+  } catch (error: unknown) {
+    console.error("AI Multimodal Receipt Parsing Error:", error);
+
+    if (error instanceof Error) {
+      throw new Error(error.message);
+    }
+    throw new Error(
+      "Failed to parse receipt buffer using AI. The image or PDF may be blurry or unreadable."
+    );
   }
 }
