@@ -720,31 +720,53 @@ const SWITCH_STORE_COMMANDS = new Set([
   "pilih toko",
 ]);
 
-async function sendQuantitySelector(
+const CONFIRM_ORDER_COMMANDS = new Set([
+  "bayar",
+  "lanjut",
+  "pesan",
+  "checkout",
+  "konfirmasi",
+  "ok",
+  "oke",
+  "ya",
+]);
+
+async function sendQuantityStepperCard(
   to: string,
-  product: CustomerOrderProduct
+  product: CustomerOrderProduct,
+  quantity: number,
+  note?: string
 ) {
   const shopName = getStoreDisplayName(product.user);
   const unitPrice = Math.round(product.price);
+  const totalAmount = unitPrice * quantity;
 
-  const quantityRows = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((qty) => ({
-    id: `ORDER_QTY_${product.id}_${qty}`,
-    title: `${qty}x`,
-    description: `Total: ${formatRupiah(unitPrice * qty)}`,
-  }));
+  const lines = [
+    `Toko: *${shopName}*`,
+    `Harga satuan: ${formatRupiah(unitPrice)}`,
+    `Jumlah: *${quantity}x*`,
+    `Total: *${formatRupiah(totalAmount)}*`,
+  ];
 
-  quantityRows.push({
-    id: `BACK_TO_MENU_${product.userId}`,
-    title: "Kembali ke Menu",
-    description: `Pilih produk lain di ${shopName}`.slice(0, 72),
-  });
+  if (note) {
+    lines.push("", `_${note}_`);
+  }
 
-  return sendWhatsAppInteractiveMessage(
+  lines.push(
+    "",
+    `Atur jumlah dengan tombol *- 1* / *+ 1*, ketik angka manual (misal: *5*), atau tekan *Bayar (${quantity}x)*.`
+  );
+
+  return sendWhatsAppReplyButtons(
     to,
-    `Anda memilih *${product.name}* (${formatRupiah(unitPrice)}/item) di *${shopName}*.\n\nSilakan pilih jumlah pesanan (1-9) di bawah ini, atau balas langsung dengan angka (contoh: *12*):`,
-    "Pilih Jumlah",
-    [{ title: "Jumlah Pesanan", rows: quantityRows }],
-    product.name.slice(0, 60)
+    lines.join("\n"),
+    [
+      { id: `QTY_DEC_${product.id}_${quantity}`, title: "- 1" },
+      { id: `QTY_INC_${product.id}_${quantity}`, title: "+ 1" },
+      { id: `QTY_PAY_${product.id}_${quantity}`, title: `Bayar (${quantity}x)` },
+    ],
+    product.name.slice(0, 60),
+    `Ketik "batal" untuk kembali ke menu`
   );
 }
 
@@ -900,7 +922,7 @@ async function handleCustomerMessage(from: string, messageData: any) {
 
     const session = await getCustomerWaSession(from);
 
-    // 3. Pending quantity reply after customer picked a product
+    // 3. Pending quantity reply / manual integer input after customer picked a product
     if (session?.pendingProductId) {
       if (lower === "batal" || lower === "cancel") {
         await clearPendingProduct(from, session.merchantId);
@@ -910,13 +932,29 @@ async function handleCustomerMessage(from: string, messageData: any) {
         if (stickyMerchant) {
           return sendMerchantCatalog(from, stickyMerchant);
         }
+      } else if (CONFIRM_ORDER_COMMANDS.has(lower)) {
+        const product = await prisma.product.findUnique({
+          where: { id: session.pendingProductId },
+          include: { user: true },
+        });
+
+        if (!product || !product.active) {
+          await clearPendingProduct(from, session.merchantId);
+          return sendWhatsAppMessage(
+            from,
+            "Maaf, produk tidak ditemukan atau sudah tidak tersedia."
+          );
+        }
+
+        const currentQty = session.pendingQuantity ?? MIN_ORDER_QUANTITY;
+        return createCustomerProductOrder(from, product, currentQty);
       } else {
         const qtyInput = parseQuantityInput(body);
         if (qtyInput.matched) {
           if (qtyInput.quantity === null) {
             return sendWhatsAppMessage(
               from,
-              `Jumlah pesanan harus antara ${MIN_ORDER_QUANTITY} sampai ${MAX_ORDER_QUANTITY}. Silakan ketik angka yang valid atau ketik *menu* untuk kembali ke daftar produk.`
+              `Jumlah pesanan harus antara ${MIN_ORDER_QUANTITY} sampai ${MAX_ORDER_QUANTITY}. Silakan ketik angka yang valid atau ketik *batal* untuk kembali ke menu.`
             );
           }
 
@@ -933,7 +971,13 @@ async function handleCustomerMessage(from: string, messageData: any) {
             );
           }
 
-          return createCustomerProductOrder(from, product, qtyInput.quantity);
+          await setPendingProductForQuantity(
+            from,
+            product.userId,
+            product.id,
+            qtyInput.quantity
+          );
+          return sendQuantityStepperCard(from, product, qtyInput.quantity);
         }
 
         // Non-numeric message (e.g. "beli", "menu", etc.) exits pending qty mode and falls through to sticky store menu
@@ -959,6 +1003,91 @@ async function handleCustomerMessage(from: string, messageData: any) {
 
     // 6. Multiple active merchants & no active store session -> show interactive store picker
     return sendStoreSelector(from, activeMerchants);
+  }
+
+  if (
+    type === "interactive" &&
+    messageData.interactive?.type === "button_reply"
+  ) {
+    const buttonId: string = messageData.interactive.button_reply.id || "";
+
+    const qtyBtnMatch = buttonId.match(/^QTY_(INC|DEC|PAY)_(.+)_(\d+)$/);
+    if (qtyBtnMatch) {
+      const action = qtyBtnMatch[1] as "INC" | "DEC" | "PAY";
+      const productId = qtyBtnMatch[2];
+      const buttonQty = Number.parseInt(qtyBtnMatch[3], 10);
+
+      const product = await prisma.product.findUnique({
+        where: { id: productId },
+        include: { user: true },
+      });
+
+      if (!product || !product.active) {
+        await clearPendingProduct(from);
+        return sendWhatsAppMessage(
+          from,
+          "Maaf, produk tidak ditemukan atau sudah tidak tersedia."
+        );
+      }
+
+      if (action === "PAY") {
+        const finalQty =
+          Number.isInteger(buttonQty) &&
+          buttonQty >= MIN_ORDER_QUANTITY &&
+          buttonQty <= MAX_ORDER_QUANTITY
+            ? buttonQty
+            : MIN_ORDER_QUANTITY;
+        return createCustomerProductOrder(from, product, finalQty);
+      }
+
+      const session = await getCustomerWaSession(from);
+      const baseQty =
+        session?.pendingProductId === product.id && session.pendingQuantity
+          ? session.pendingQuantity
+          : Number.isInteger(buttonQty) && buttonQty >= MIN_ORDER_QUANTITY
+          ? buttonQty
+          : MIN_ORDER_QUANTITY;
+
+      if (action === "INC") {
+        const nextQty = Math.min(MAX_ORDER_QUANTITY, baseQty + 1);
+        const note =
+          baseQty >= MAX_ORDER_QUANTITY
+            ? `Jumlah maksimal ${MAX_ORDER_QUANTITY}x.`
+            : undefined;
+        await setPendingProductForQuantity(
+          from,
+          product.userId,
+          product.id,
+          nextQty
+        );
+        return sendQuantityStepperCard(from, product, nextQty, note);
+      }
+
+      // action === "DEC"
+      if (baseQty <= MIN_ORDER_QUANTITY) {
+        await setPendingProductForQuantity(
+          from,
+          product.userId,
+          product.id,
+          MIN_ORDER_QUANTITY
+        );
+        return sendQuantityStepperCard(
+          from,
+          product,
+          MIN_ORDER_QUANTITY,
+          "Jumlah minimal adalah 1x. Ketik batal untuk kembali ke menu."
+        );
+      }
+
+      const nextQty = baseQty - 1;
+      await setPendingProductForQuantity(
+        from,
+        product.userId,
+        product.id,
+        nextQty
+      );
+      return sendQuantityStepperCard(from, product, nextQty);
+    }
   }
 
   if (
@@ -1030,8 +1159,13 @@ async function handleCustomerMessage(from: string, messageData: any) {
         );
       }
 
-      await setPendingProductForQuantity(from, product.userId, product.id);
-      return sendQuantitySelector(from, product);
+      await setPendingProductForQuantity(
+        from,
+        product.userId,
+        product.id,
+        MIN_ORDER_QUANTITY
+      );
+      return sendQuantityStepperCard(from, product, MIN_ORDER_QUANTITY);
     }
 
     if (selectedId.startsWith("ORDER_QTY_")) {
