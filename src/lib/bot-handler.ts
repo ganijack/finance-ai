@@ -10,6 +10,11 @@ import {
 import { generateMidtransPayment } from "./midtrans";
 import { formatRupiah } from "./mdr";
 import { isPrismaUniqueViolation } from "./ai-bridge";
+import {
+  buildStoreCode,
+  getStoreDisplayName,
+  matchStoreQuery,
+} from "./store-code";
 import { multimodalAIService } from "@/services/ai/multimodal-service";
 import { ledgerAndAdvisorService } from "@/services/ai/weekly-advisor";
 import type { ExtractedBookkeepingResult } from "@/types/contracts";
@@ -100,26 +105,6 @@ function parseAmountToken(raw: string): number {
   const digitsOnly = cleaned.replace(/[.,]/g, "");
   const parsed = parseInt(digitsOnly, 10);
   return Number.isFinite(parsed) ? parsed : 0;
-}
-
-async function resolveDefaultShopOwner() {
-  const envPhone = process.env.WA_DEFAULT_MERCHANT_PHONE;
-  if (envPhone) {
-    const byPhone = await prisma.user.findUnique({
-      where: { whatsappPhone: normalizePhoneNumber(envPhone) },
-    });
-    if (byPhone) return byPhone;
-  }
-
-  const firstMerchant = await prisma.user.findFirst({
-    where: { whatsappPhone: { not: null } },
-    orderBy: { createdAt: "asc" },
-  });
-  if (firstMerchant) return firstMerchant;
-
-  const fallbackEmail =
-    process.env.MERCHANT_FALLBACK_EMAIL || "thorikabdillah12@gmail.com";
-  return prisma.user.findUnique({ where: { email: fallbackEmail } });
 }
 
 async function handleMerchantApprove(
@@ -642,44 +627,135 @@ async function handleMerchantMessage(
   );
 }
 
-async function handleCustomerMessage(from: string, messageData: any) {
-  const shopOwner = await resolveDefaultShopOwner();
-  if (!shopOwner) {
+type ActiveMerchantWithProducts = Prisma.UserGetPayload<{
+  include: {
+    products: true;
+    _count: { select: { products: true } };
+  };
+}>;
+
+async function sendMerchantCatalog(
+  to: string,
+  merchant: {
+    id: string;
+    username?: string | null;
+    businessName?: string | null;
+    name?: string | null;
+    products: { id: string; name: string; price: number; description: string | null }[];
+  }
+) {
+  const shopName = getStoreDisplayName(merchant);
+  if (!merchant.products.length) {
     return sendWhatsAppMessage(
-      from,
-      "Sistem toko belum dikonfigurasi. Harap hubungi admin."
+      to,
+      `Maaf, *${shopName}* belum memiliki produk aktif saat ini.`
     );
   }
 
+  const rows = merchant.products.slice(0, 10).map((p) => ({
+    id: `ORDER_PRODUCT_${p.id}`,
+    title: p.name.slice(0, 24),
+    description: p.description
+      ? `${formatRupiah(p.price)} - ${p.description}`.slice(0, 72)
+      : formatRupiah(p.price),
+  }));
+
+  return sendWhatsAppInteractiveMessage(
+    to,
+    `Halo! Selamat datang di *${shopName}*.\nSilakan pilih menu di bawah ini untuk memesan:`,
+    "Pilih Menu",
+    [{ title: `Menu ${shopName}`.slice(0, 24), rows }],
+    shopName
+  );
+}
+
+async function sendStoreSelector(
+  to: string,
+  merchants: ActiveMerchantWithProducts[],
+  introText?: string
+) {
+  const rows = merchants.slice(0, 10).map((m) => {
+    const shopName = getStoreDisplayName(m);
+    const code = buildStoreCode(m);
+    const count = m._count.products;
+    return {
+      id: `SELECT_STORE_${m.id}`,
+      title: shopName.slice(0, 24),
+      description: `${count} produk aktif | TOKO ${code}`.slice(0, 72),
+    };
+  });
+
+  const body =
+    introText ||
+    "Halo! Selamat datang di *FinanceAI Marketplace*.\nSilakan pilih toko yang ingin Anda kunjungi di bawah ini:";
+
+  return sendWhatsAppInteractiveMessage(
+    to,
+    body,
+    "Pilih Toko",
+    [{ title: "Toko Tersedia", rows }],
+    "Pilih Toko UMKM"
+  );
+}
+
+async function handleCustomerMessage(from: string, messageData: any) {
   const type = messageData.type;
-  const shopName = shopOwner.businessName || shopOwner.name || "Toko Kami";
 
   if (type === "text") {
-    const products = await prisma.product.findMany({
-      where: { userId: shopOwner.id, active: true },
-      take: 10,
-      orderBy: { createdAt: "desc" },
+    const body = String(messageData.text?.body || "").trim();
+    const activeMerchants = await prisma.user.findMany({
+      where: { products: { some: { active: true } } },
+      include: {
+        products: {
+          where: { active: true },
+          take: 10,
+          orderBy: { createdAt: "desc" },
+        },
+        _count: {
+          select: {
+            products: { where: { active: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: "asc" },
+      take: 100,
     });
 
-    if (products.length === 0) {
+    if (activeMerchants.length === 0) {
       return sendWhatsAppMessage(
         from,
-        `Maaf, ${shopName} belum memiliki produk aktif saat ini.`
+        "Maaf, belum ada toko dengan produk aktif saat ini."
       );
     }
 
-    const rows = products.map((p) => ({
-      id: `ORDER_PRODUCT_${p.id}`,
-      title: p.name.slice(0, 24),
-      description: formatRupiah(p.price),
-    }));
+    // Direct store deep link: `https://wa.me/6285182694673?text=TOKO%20<code>`
+    const storeMatch = body.match(/^\/?toko\s+(.+)$/i);
+    if (storeMatch) {
+      const query = storeMatch[1].trim();
+      const matchedMerchant = matchStoreQuery(activeMerchants, query);
 
-    return sendWhatsAppInteractiveMessage(
-      from,
-      `Halo! Selamat datang di *${shopName}*. Silakan pilih menu di bawah ini untuk memesan:`,
-      "Pilih Menu",
-      [{ title: "Menu Kami", rows }]
-    );
+      if (matchedMerchant) {
+        return sendMerchantCatalog(from, matchedMerchant);
+      }
+
+      if (activeMerchants.length === 1) {
+        return sendMerchantCatalog(from, activeMerchants[0]);
+      }
+
+      return sendStoreSelector(
+        from,
+        activeMerchants,
+        `Toko *"${query}"* tidak ditemukan. Silakan pilih toko yang tersedia di bawah ini:`
+      );
+    }
+
+    // Only 1 active merchant -> jump straight to catalog without extra tap
+    if (activeMerchants.length === 1) {
+      return sendMerchantCatalog(from, activeMerchants[0]);
+    }
+
+    // Multiple active merchants -> show interactive store picker
+    return sendStoreSelector(from, activeMerchants);
   }
 
   if (
@@ -687,19 +763,50 @@ async function handleCustomerMessage(from: string, messageData: any) {
     messageData.interactive?.type === "list_reply"
   ) {
     const selectedId: string = messageData.interactive.list_reply.id || "";
+
+    if (selectedId.startsWith("SELECT_STORE_")) {
+      const merchantId = selectedId.replace("SELECT_STORE_", "");
+      const merchant = await prisma.user.findUnique({
+        where: { id: merchantId },
+        include: {
+          products: {
+            where: { active: true },
+            take: 10,
+            orderBy: { createdAt: "desc" },
+          },
+        },
+      });
+
+      if (!merchant || merchant.products.length === 0) {
+        return sendWhatsAppMessage(
+          from,
+          "Maaf, toko tersebut sedang tidak memiliki produk aktif. Ketik *halo* untuk memilih toko lain."
+        );
+      }
+
+      return sendMerchantCatalog(from, merchant);
+    }
+
     if (selectedId.startsWith("ORDER_PRODUCT_")) {
       const productId = selectedId.replace("ORDER_PRODUCT_", "");
       const product = await prisma.product.findUnique({
         where: { id: productId },
+        include: { user: true },
       });
 
-      if (!product) {
-        return sendWhatsAppMessage(from, "Produk tidak ditemukan.");
+      if (!product || !product.active) {
+        return sendWhatsAppMessage(
+          from,
+          "Maaf, produk tidak ditemukan atau sudah tidak tersedia."
+        );
       }
 
+      const shopName = getStoreDisplayName(product.user);
+
+      // Always bind Order.userId to the product's actual merchant owner
       const order = await prisma.order.create({
         data: {
-          userId: shopOwner.id,
+          userId: product.userId,
           customerPhone: from,
           totalAmount: product.price,
           status: "PENDING",
@@ -754,7 +861,7 @@ async function handleCustomerMessage(from: string, messageData: any) {
 
       return sendWhatsAppMessage(
         from,
-        `Pesanan *${product.name}* berhasil dibuat (#${order.id.slice(-8)}).\nTotal: *${formatRupiah(product.price)}*\n\nSelesaikan pembayaran via QRIS, Virtual Account, atau E-Wallet:\n${paymentLink}\n\n⏰ *Batas waktu pembayaran: ${expiredTime} WIB (30 menit)*\nPesanan otomatis dibatalkan jika melewati batas waktu.`
+        `Pesanan *${product.name}* di *${shopName}* berhasil dibuat (#${order.id.slice(-8)}).\nTotal: *${formatRupiah(product.price)}*\n\nSelesaikan pembayaran via QRIS, Virtual Account, atau E-Wallet:\n${paymentLink}\n\n⏰ *Batas waktu pembayaran: ${expiredTime} WIB (30 menit)*\nPesanan otomatis dibatalkan jika melewati batas waktu.`
       );
     }
   }

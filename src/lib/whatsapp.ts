@@ -74,10 +74,23 @@ export async function sendWhatsAppInteractiveMessage(
   sections: {
     title: string;
     rows: { id: string; title: string; description?: string }[];
-  }[]
+  }[],
+  headerText = "Menu UMKM"
 ) {
   const config = getWhatsAppConfig();
   if (!config) return false;
+
+  // Meta Cloud API enforces strict character & row limits on interactive lists
+  const sanitizedSections = sections.slice(0, 10).map((sec) => ({
+    title: sec.title.trim().slice(0, 24),
+    rows: sec.rows.slice(0, 10).map((row) => ({
+      id: row.id.slice(0, 200),
+      title: row.title.trim().slice(0, 24),
+      ...(row.description
+        ? { description: row.description.trim().slice(0, 72) }
+        : {}),
+    })),
+  }));
 
   try {
     const res = await fetch(
@@ -97,17 +110,17 @@ export async function sendWhatsAppInteractiveMessage(
             type: "list",
             header: {
               type: "text",
-              text: "Menu UMKM",
+              text: headerText.trim().slice(0, 60),
             },
             body: {
-              text: bodyText,
+              text: bodyText.slice(0, 1024),
             },
             footer: {
               text: "Powered by FinanceAI",
             },
             action: {
-              button: buttonText.slice(0, 20),
-              sections,
+              button: buttonText.trim().slice(0, 20),
+              sections: sanitizedSections,
             },
           },
         }),
