@@ -54,6 +54,9 @@ import {
   Percent,
   Wallet,
   FileSpreadsheet,
+  Copy,
+  Check,
+  Store,
 } from "lucide-react";
 
 type Product = {
@@ -357,6 +360,44 @@ export default function WACommercePage() {
   // Tab
   const [activeTab, setActiveTab] = useState<"orders" | "products">("orders");
 
+  // Multi-merchant store deep link info
+  const [storeInfo, setStoreInfo] = useState<{
+    businessName: string;
+    storeCode: string;
+    storeWaLink: string;
+    whatsappPhone: string;
+  } | null>(null);
+  const [copiedStoreLink, setCopiedStoreLink] = useState(false);
+
+  const fetchStoreInfo = useCallback(async () => {
+    try {
+      const res = await fetch("/api/settings");
+      if (res.ok) {
+        const data = await res.json();
+        setStoreInfo({
+          businessName: data.businessName || "",
+          storeCode: data.storeCode || "",
+          storeWaLink: data.storeWaLink || "",
+          whatsappPhone: data.whatsappPhone || "",
+        });
+      }
+    } catch {
+      // non-critical
+    }
+  }, []);
+
+  const handleCopyStoreLink = async () => {
+    if (!storeInfo?.storeWaLink) return;
+    try {
+      await navigator.clipboard.writeText(storeInfo.storeWaLink);
+      setCopiedStoreLink(true);
+      toast.success("Link toko WhatsApp disalin!");
+      setTimeout(() => setCopiedStoreLink(false), 2000);
+    } catch {
+      toast.error("Gagal menyalin link");
+    }
+  };
+
   // ===== FETCH PRODUCTS =====
   const fetchProducts = useCallback(async () => {
     setProductsLoading(true);
@@ -432,7 +473,8 @@ export default function WACommercePage() {
   useEffect(() => {
     fetchProducts();
     fetchPaidSummary();
-  }, [fetchProducts, fetchPaidSummary]);
+    fetchStoreInfo();
+  }, [fetchProducts, fetchPaidSummary, fetchStoreInfo]);
   useEffect(() => {
     fetchOrders();
   }, [fetchOrders]);
@@ -558,6 +600,73 @@ export default function WACommercePage() {
             color="bg-amber-500/15 text-amber-600 dark:text-amber-400"
           />
         </div>
+
+        {/* Multi-Merchant Store Deep Link Card */}
+        {storeInfo?.storeWaLink && (
+          <Card className="shadow-xs border-border/60 rounded-2xl">
+            <CardContent className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5 min-w-0">
+                <div className="p-2.5 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 shrink-0">
+                  <Store className="h-5 w-5" />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-sm font-semibold text-foreground">
+                      Link Toko WhatsApp {storeInfo.businessName ? `(${storeInfo.businessName})` : ""}
+                    </h2>
+                    <Badge
+                      variant="outline"
+                      className="font-mono text-xs bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20"
+                    >
+                      TOKO {storeInfo.storeCode}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Bagikan link ini di bio Instagram atau QR meja agar pelanggan langsung masuk ke katalog toko Anda saat chat bot WhatsApp.
+                  </p>
+                  <p className="text-xs font-mono text-foreground/80 truncate">
+                    {storeInfo.storeWaLink}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleCopyStoreLink}
+                  className="h-9 gap-2"
+                >
+                  {copiedStoreLink ? (
+                    <>
+                      <Check className="h-4 w-4 text-emerald-500" />
+                      <span>Tersalin</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-4 w-4" />
+                      <span>Salin Link</span>
+                    </>
+                  )}
+                </Button>
+                <Button
+                  asChild
+                  size="sm"
+                  className="h-9 gap-2 bg-blue-600 hover:bg-blue-700 text-white"
+                >
+                  <a
+                    href={storeInfo.storeWaLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                    <span>Tes di WA</span>
+                  </a>
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Tab Switcher */}
         <div className="flex gap-1 p-1 bg-muted/60 rounded-xl w-full sm:w-fit">

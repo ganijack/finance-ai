@@ -10,6 +10,21 @@ import {
 import { generateMidtransPayment } from "./midtrans";
 import { formatRupiah } from "./mdr";
 import { isPrismaUniqueViolation } from "./ai-bridge";
+import {
+  buildStoreCode,
+  getStoreDisplayName,
+  matchStoreQuery,
+} from "./store-code";
+import {
+  clearCustomerStoreSession,
+  clearPendingProduct,
+  getCustomerWaSession,
+  MAX_ORDER_QUANTITY,
+  MIN_ORDER_QUANTITY,
+  parseQuantityInput,
+  setActiveCustomerStore,
+  setPendingProductForQuantity,
+} from "./wa-customer-session";
 import { multimodalAIService } from "@/services/ai/multimodal-service";
 import { ledgerAndAdvisorService } from "@/services/ai/weekly-advisor";
 import type { ExtractedBookkeepingResult } from "@/types/contracts";
@@ -100,26 +115,6 @@ function parseAmountToken(raw: string): number {
   const digitsOnly = cleaned.replace(/[.,]/g, "");
   const parsed = parseInt(digitsOnly, 10);
   return Number.isFinite(parsed) ? parsed : 0;
-}
-
-async function resolveDefaultShopOwner() {
-  const envPhone = process.env.WA_DEFAULT_MERCHANT_PHONE;
-  if (envPhone) {
-    const byPhone = await prisma.user.findUnique({
-      where: { whatsappPhone: normalizePhoneNumber(envPhone) },
-    });
-    if (byPhone) return byPhone;
-  }
-
-  const firstMerchant = await prisma.user.findFirst({
-    where: { whatsappPhone: { not: null } },
-    orderBy: { createdAt: "asc" },
-  });
-  if (firstMerchant) return firstMerchant;
-
-  const fallbackEmail =
-    process.env.MERCHANT_FALLBACK_EMAIL || "thorikabdillah12@gmail.com";
-  return prisma.user.findUnique({ where: { email: fallbackEmail } });
 }
 
 async function handleMerchantApprove(
@@ -642,44 +637,328 @@ async function handleMerchantMessage(
   );
 }
 
-async function handleCustomerMessage(from: string, messageData: any) {
-  const shopOwner = await resolveDefaultShopOwner();
-  if (!shopOwner) {
+type ActiveMerchantWithProducts = Prisma.UserGetPayload<{
+  include: {
+    products: true;
+    _count: { select: { products: true } };
+  };
+}>;
+
+async function sendMerchantCatalog(
+  to: string,
+  merchant: {
+    id: string;
+    username?: string | null;
+    businessName?: string | null;
+    name?: string | null;
+    products: { id: string; name: string; price: number; description: string | null }[];
+  }
+) {
+  const shopName = getStoreDisplayName(merchant);
+  if (!merchant.products.length) {
     return sendWhatsAppMessage(
-      from,
-      "Sistem toko belum dikonfigurasi. Harap hubungi admin."
+      to,
+      `Maaf, *${shopName}* belum memiliki produk aktif saat ini.`
     );
   }
 
+  const rows = merchant.products.slice(0, 10).map((p) => ({
+    id: `ORDER_PRODUCT_${p.id}`,
+    title: p.name.slice(0, 24),
+    description: p.description
+      ? `${formatRupiah(p.price)} - ${p.description}`.slice(0, 72)
+      : formatRupiah(p.price),
+  }));
+
+  return sendWhatsAppInteractiveMessage(
+    to,
+    `Halo! Selamat datang di *${shopName}*.\nSilakan pilih menu di bawah ini untuk memesan:`,
+    "Pilih Menu",
+    [{ title: `Menu ${shopName}`.slice(0, 24), rows }],
+    shopName
+  );
+}
+
+async function sendStoreSelector(
+  to: string,
+  merchants: ActiveMerchantWithProducts[],
+  introText?: string
+) {
+  const rows = merchants.slice(0, 10).map((m) => {
+    const shopName = getStoreDisplayName(m);
+    const code = buildStoreCode(m);
+    const count = m._count.products;
+    return {
+      id: `SELECT_STORE_${m.id}`,
+      title: shopName.slice(0, 24),
+      description: `${count} produk aktif | TOKO ${code}`.slice(0, 72),
+    };
+  });
+
+  const body =
+    introText ||
+    "Halo! Selamat datang di *FinanceAI Marketplace*.\nSilakan pilih toko yang ingin Anda kunjungi di bawah ini:";
+
+  return sendWhatsAppInteractiveMessage(
+    to,
+    body,
+    "Pilih Toko",
+    [{ title: "Toko Tersedia", rows }],
+    "Pilih Toko UMKM"
+  );
+}
+
+type CustomerOrderProduct = Prisma.ProductGetPayload<{
+  include: { user: true };
+}>;
+
+const SWITCH_STORE_COMMANDS = new Set([
+  "ganti toko",
+  "daftar toko",
+  "list toko",
+  "semua toko",
+  "pilih toko",
+]);
+
+async function sendQuantitySelector(
+  to: string,
+  product: CustomerOrderProduct
+) {
+  const shopName = getStoreDisplayName(product.user);
+  const unitPrice = Math.round(product.price);
+
+  const quantityRows = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((qty) => ({
+    id: `ORDER_QTY_${product.id}_${qty}`,
+    title: `${qty}x`,
+    description: `Total: ${formatRupiah(unitPrice * qty)}`,
+  }));
+
+  quantityRows.push({
+    id: `BACK_TO_MENU_${product.userId}`,
+    title: "Kembali ke Menu",
+    description: `Pilih produk lain di ${shopName}`.slice(0, 72),
+  });
+
+  return sendWhatsAppInteractiveMessage(
+    to,
+    `Anda memilih *${product.name}* (${formatRupiah(unitPrice)}/item) di *${shopName}*.\n\nSilakan pilih jumlah pesanan (1-9) di bawah ini, atau balas langsung dengan angka (contoh: *12*):`,
+    "Pilih Jumlah",
+    [{ title: "Jumlah Pesanan", rows: quantityRows }],
+    product.name.slice(0, 60)
+  );
+}
+
+async function createCustomerProductOrder(
+  from: string,
+  product: CustomerOrderProduct,
+  quantity: number
+) {
+  const shopName = getStoreDisplayName(product.user);
+  const unitPrice = Math.round(product.price);
+  const totalAmount = unitPrice * quantity;
+
+  // Always bind Order.userId to the product's actual merchant owner
+  const order = await prisma.order.create({
+    data: {
+      userId: product.userId,
+      customerPhone: from,
+      totalAmount,
+      status: "PENDING",
+      items: {
+        create: [
+          {
+            productId: product.id,
+            quantity,
+            price: unitPrice,
+          },
+        ],
+      },
+    },
+  });
+
+  const paymentLink = await generateMidtransPayment(
+    order.id,
+    totalAmount,
+    { first_name: "Customer", phone: from },
+    [
+      {
+        id: product.id,
+        price: unitPrice,
+        quantity,
+        name: product.name,
+      },
+    ]
+  );
+
+  if (!paymentLink) {
+    await prisma.order.update({
+      where: { id: order.id },
+      data: { status: "CANCELED" },
+    });
+    return sendWhatsAppMessage(
+      from,
+      "Maaf, terjadi kesalahan saat membuat link pembayaran."
+    );
+  }
+
+  await prisma.order.update({
+    where: { id: order.id },
+    data: { paymentLink },
+  });
+
+  // Clear pending quantity while keeping the 1-hour sticky store session active
+  await clearPendingProduct(from, product.userId);
+
+  const expiredAt = new Date(Date.now() + 30 * 60 * 1000);
+  const expiredTime = expiredAt.toLocaleTimeString("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  });
+
+  return sendWhatsAppMessage(
+    from,
+    [
+      `Pesanan *${product.name}* x${quantity} di *${shopName}* berhasil dibuat (#${order.id.slice(-8)}).`,
+      `Harga satuan: ${formatRupiah(unitPrice)}`,
+      `Jumlah: *${quantity}x*`,
+      `Total: *${formatRupiah(totalAmount)}*`,
+      "",
+      `Selesaikan pembayaran via QRIS, Virtual Account, atau E-Wallet:`,
+      paymentLink,
+      "",
+      `⏰ *Batas waktu pembayaran: ${expiredTime} WIB (30 menit)*`,
+      `Pesanan otomatis dibatalkan jika melewati batas waktu.`,
+    ].join("\n")
+  );
+}
+
+async function handleCustomerMessage(from: string, messageData: any) {
   const type = messageData.type;
-  const shopName = shopOwner.businessName || shopOwner.name || "Toko Kami";
 
   if (type === "text") {
-    const products = await prisma.product.findMany({
-      where: { userId: shopOwner.id, active: true },
-      take: 10,
-      orderBy: { createdAt: "desc" },
+    const body = String(messageData.text?.body || "").trim();
+    const lower = body.toLowerCase();
+
+    const activeMerchants = await prisma.user.findMany({
+      where: { products: { some: { active: true } } },
+      include: {
+        products: {
+          where: { active: true },
+          take: 10,
+          orderBy: { createdAt: "desc" },
+        },
+        _count: {
+          select: {
+            products: { where: { active: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: "asc" },
+      take: 100,
     });
 
-    if (products.length === 0) {
+    if (activeMerchants.length === 0) {
       return sendWhatsAppMessage(
         from,
-        `Maaf, ${shopName} belum memiliki produk aktif saat ini.`
+        "Maaf, belum ada toko dengan produk aktif saat ini."
       );
     }
 
-    const rows = products.map((p) => ({
-      id: `ORDER_PRODUCT_${p.id}`,
-      title: p.name.slice(0, 24),
-      description: formatRupiah(p.price),
-    }));
+    // 1. Direct store deep link: `https://wa.me/6285182694673?text=TOKO%20<code>`
+    const storeMatch = body.match(/^\/?toko\s+(.+)$/i);
+    if (storeMatch) {
+      const query = storeMatch[1].trim();
+      const matchedMerchant = matchStoreQuery(activeMerchants, query);
 
-    return sendWhatsAppInteractiveMessage(
-      from,
-      `Halo! Selamat datang di *${shopName}*. Silakan pilih menu di bawah ini untuk memesan:`,
-      "Pilih Menu",
-      [{ title: "Menu Kami", rows }]
-    );
+      if (matchedMerchant) {
+        await setActiveCustomerStore(from, matchedMerchant.id);
+        return sendMerchantCatalog(from, matchedMerchant);
+      }
+
+      if (activeMerchants.length === 1) {
+        await setActiveCustomerStore(from, activeMerchants[0].id);
+        return sendMerchantCatalog(from, activeMerchants[0]);
+      }
+
+      return sendStoreSelector(
+        from,
+        activeMerchants,
+        `Toko *"${query}"* tidak ditemukan. Silakan pilih toko yang tersedia di bawah ini:`
+      );
+    }
+
+    // 2. Explicit command to leave current store and browse all stores
+    if (SWITCH_STORE_COMMANDS.has(lower)) {
+      await clearCustomerStoreSession(from);
+      if (activeMerchants.length === 1) {
+        await setActiveCustomerStore(from, activeMerchants[0].id);
+        return sendMerchantCatalog(from, activeMerchants[0]);
+      }
+      return sendStoreSelector(from, activeMerchants);
+    }
+
+    const session = await getCustomerWaSession(from);
+
+    // 3. Pending quantity reply after customer picked a product
+    if (session?.pendingProductId) {
+      if (lower === "batal" || lower === "cancel") {
+        await clearPendingProduct(from, session.merchantId);
+        const stickyMerchant = activeMerchants.find(
+          (m) => m.id === session.merchantId
+        );
+        if (stickyMerchant) {
+          return sendMerchantCatalog(from, stickyMerchant);
+        }
+      } else {
+        const qtyInput = parseQuantityInput(body);
+        if (qtyInput.matched) {
+          if (qtyInput.quantity === null) {
+            return sendWhatsAppMessage(
+              from,
+              `Jumlah pesanan harus antara ${MIN_ORDER_QUANTITY} sampai ${MAX_ORDER_QUANTITY}. Silakan ketik angka yang valid atau ketik *menu* untuk kembali ke daftar produk.`
+            );
+          }
+
+          const product = await prisma.product.findUnique({
+            where: { id: session.pendingProductId },
+            include: { user: true },
+          });
+
+          if (!product || !product.active) {
+            await clearPendingProduct(from, session.merchantId);
+            return sendWhatsAppMessage(
+              from,
+              "Maaf, produk tidak ditemukan atau sudah tidak tersedia."
+            );
+          }
+
+          return createCustomerProductOrder(from, product, qtyInput.quantity);
+        }
+
+        // Non-numeric message (e.g. "beli", "menu", etc.) exits pending qty mode and falls through to sticky store menu
+        await clearPendingProduct(from, session.merchantId);
+      }
+    }
+
+    // 4. Active 1-hour sticky store session -> always reopen this store's menu on any text ("beli", etc.)
+    if (session?.merchantId) {
+      const stickyMerchant = activeMerchants.find(
+        (m) => m.id === session.merchantId
+      );
+      if (stickyMerchant) {
+        return sendMerchantCatalog(from, stickyMerchant);
+      }
+    }
+
+    // 5. Only 1 active merchant -> jump straight to catalog without extra tap
+    if (activeMerchants.length === 1) {
+      await setActiveCustomerStore(from, activeMerchants[0].id);
+      return sendMerchantCatalog(from, activeMerchants[0]);
+    }
+
+    // 6. Multiple active merchants & no active store session -> show interactive store picker
+    return sendStoreSelector(from, activeMerchants);
   }
 
   if (
@@ -687,75 +966,111 @@ async function handleCustomerMessage(from: string, messageData: any) {
     messageData.interactive?.type === "list_reply"
   ) {
     const selectedId: string = messageData.interactive.list_reply.id || "";
-    if (selectedId.startsWith("ORDER_PRODUCT_")) {
-      const productId = selectedId.replace("ORDER_PRODUCT_", "");
-      const product = await prisma.product.findUnique({
-        where: { id: productId },
-      });
 
-      if (!product) {
-        return sendWhatsAppMessage(from, "Produk tidak ditemukan.");
-      }
-
-      const order = await prisma.order.create({
-        data: {
-          userId: shopOwner.id,
-          customerPhone: from,
-          totalAmount: product.price,
-          status: "PENDING",
-          items: {
-            create: [
-              {
-                productId: product.id,
-                quantity: 1,
-                price: product.price,
-              },
-            ],
+    if (selectedId.startsWith("SELECT_STORE_")) {
+      const merchantId = selectedId.replace("SELECT_STORE_", "");
+      const merchant = await prisma.user.findUnique({
+        where: { id: merchantId },
+        include: {
+          products: {
+            where: { active: true },
+            take: 10,
+            orderBy: { createdAt: "desc" },
           },
         },
       });
 
-      const paymentLink = await generateMidtransPayment(
-        order.id,
-        order.totalAmount,
-        { first_name: "Customer", phone: from },
-        [
-          {
-            id: product.id,
-            price: product.price,
-            quantity: 1,
-            name: product.name,
-          },
-        ]
-      );
-
-      if (!paymentLink) {
-        await prisma.order.update({
-          where: { id: order.id },
-          data: { status: "CANCELED" },
-        });
+      if (!merchant || merchant.products.length === 0) {
         return sendWhatsAppMessage(
           from,
-          "Maaf, terjadi kesalahan saat membuat link pembayaran."
+          "Maaf, toko tersebut sedang tidak memiliki produk aktif. Ketik *ganti toko* untuk memilih toko lain."
         );
       }
 
-      await prisma.order.update({
-        where: { id: order.id },
-        data: { paymentLink },
+      await setActiveCustomerStore(from, merchant.id);
+      return sendMerchantCatalog(from, merchant);
+    }
+
+    if (selectedId.startsWith("BACK_TO_MENU_")) {
+      const merchantId = selectedId.replace("BACK_TO_MENU_", "");
+      await clearPendingProduct(from, merchantId);
+
+      const merchant = await prisma.user.findUnique({
+        where: { id: merchantId },
+        include: {
+          products: {
+            where: { active: true },
+            take: 10,
+            orderBy: { createdAt: "desc" },
+          },
+        },
       });
 
-      const expiredAt = new Date(Date.now() + 30 * 60 * 1000);
-      const expiredTime = expiredAt.toLocaleTimeString("id-ID", {
-        hour: "2-digit",
-        minute: "2-digit",
-        timeZone: "Asia/Jakarta",
+      if (!merchant || merchant.products.length === 0) {
+        return sendWhatsAppMessage(
+          from,
+          "Maaf, toko tersebut sedang tidak memiliki produk aktif. Ketik *ganti toko* untuk memilih toko lain."
+        );
+      }
+
+      return sendMerchantCatalog(from, merchant);
+    }
+
+    if (selectedId.startsWith("ORDER_PRODUCT_")) {
+      const productId = selectedId.replace("ORDER_PRODUCT_", "");
+      const product = await prisma.product.findUnique({
+        where: { id: productId },
+        include: { user: true },
       });
 
-      return sendWhatsAppMessage(
-        from,
-        `Pesanan *${product.name}* berhasil dibuat (#${order.id.slice(-8)}).\nTotal: *${formatRupiah(product.price)}*\n\nSelesaikan pembayaran via QRIS, Virtual Account, atau E-Wallet:\n${paymentLink}\n\n⏰ *Batas waktu pembayaran: ${expiredTime} WIB (30 menit)*\nPesanan otomatis dibatalkan jika melewati batas waktu.`
-      );
+      if (!product || !product.active) {
+        return sendWhatsAppMessage(
+          from,
+          "Maaf, produk tidak ditemukan atau sudah tidak tersedia."
+        );
+      }
+
+      await setPendingProductForQuantity(from, product.userId, product.id);
+      return sendQuantitySelector(from, product);
+    }
+
+    if (selectedId.startsWith("ORDER_QTY_")) {
+      const qtyMatch = selectedId.match(/^ORDER_QTY_(.+)_(\d+)$/);
+      if (!qtyMatch) {
+        return sendWhatsAppMessage(
+          from,
+          "Pilihan jumlah tidak valid. Silakan pilih produk kembali dari menu."
+        );
+      }
+
+      const productId = qtyMatch[1];
+      const quantity = Number.parseInt(qtyMatch[2], 10);
+
+      if (
+        !Number.isInteger(quantity) ||
+        quantity < MIN_ORDER_QUANTITY ||
+        quantity > MAX_ORDER_QUANTITY
+      ) {
+        return sendWhatsAppMessage(
+          from,
+          `Jumlah pesanan harus antara ${MIN_ORDER_QUANTITY} sampai ${MAX_ORDER_QUANTITY}.`
+        );
+      }
+
+      const product = await prisma.product.findUnique({
+        where: { id: productId },
+        include: { user: true },
+      });
+
+      if (!product || !product.active) {
+        await clearPendingProduct(from);
+        return sendWhatsAppMessage(
+          from,
+          "Maaf, produk tidak ditemukan atau sudah tidak tersedia."
+        );
+      }
+
+      return createCustomerProductOrder(from, product, quantity);
     }
   }
 

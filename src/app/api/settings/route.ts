@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
+import { buildStoreCode, buildWhatsAppStoreLink } from "@/lib/store-code";
 
 function normalizeWhatsappPhone(raw: unknown): {
   valid: boolean;
@@ -77,6 +78,9 @@ export async function GET() {
       prisma.user.findUnique({
         where: { id: user.id },
         select: {
+          id: true,
+          name: true,
+          username: true,
           businessName: true,
           whatsappPhone: true,
         },
@@ -96,10 +100,20 @@ export async function GET() {
       });
     }
 
+    const storeCode = buildStoreCode({
+      id: dbUser?.id ?? user.id,
+      username: dbUser?.username,
+      businessName: dbUser?.businessName,
+      name: dbUser?.name,
+    });
+    const storeWaLink = buildWhatsAppStoreLink(storeCode);
+
     return NextResponse.json({
       ...settings,
       businessName: dbUser?.businessName ?? "",
       whatsappPhone: dbUser?.whatsappPhone ?? "",
+      storeCode,
+      storeWaLink,
     });
   } catch (error) {
     console.error("Error fetching settings:", error);
