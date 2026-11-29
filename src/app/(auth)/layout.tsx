@@ -10,9 +10,9 @@ export default function AuthLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="relative flex min-h-svh items-center justify-center bg-background p-4">
-      <div className="absolute left-4 top-4 md:left-8 md:top-8">
-        <Button variant="ghost" asChild className="text-muted-foreground hover:text-foreground">
+    <div className="relative flex min-h-dvh flex-col items-center justify-center bg-background px-4 py-16 pt-safe pb-safe">
+      <div className="w-full max-w-[400px] mb-4 md:mb-0 md:absolute md:left-8 md:top-8 md:w-auto">
+        <Button variant="ghost" asChild className="text-muted-foreground hover:text-foreground -ml-2 md:ml-0">
           <Link href="/">
             <ChevronLeft className="mr-2 h-4 w-4" />
             Back to home

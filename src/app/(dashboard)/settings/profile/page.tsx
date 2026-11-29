@@ -1,7 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { useState, useEffect, useRef } from "react";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+} from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,18 +21,52 @@ export default function EditProfilePage() {
   const { user, loading } = useUser();
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (user?.user_metadata) {
+      setName(user.user_metadata.full_name || "");
+      setUsername(user.user_metadata.username || "");
+      if (user.user_metadata.avatar_url) {
+        setAvatarPreview(user.user_metadata.avatar_url);
+      }
+    }
+  }, [user]);
+
+  const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error("Image must be smaller than 2MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setAvatarPreview(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
     try {
-      // Logic to save to Prisma via API would go here.
-      // For now, we simulate a delay.
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const supabase = createClient();
+      const { error } = await supabase.auth.updateUser({
+        data: {
+          full_name: name.trim(),
+          username: username.trim(),
+          ...(avatarPreview ? { avatar_url: avatarPreview } : {}),
+        },
+      });
+      if (error) throw error;
       toast.success("Profile updated successfully!");
-    } catch (error) {
-      toast.error("Failed to update profile");
+    } catch (error: any) {
+      toast.error(error?.message || "Failed to update profile");
     } finally {
       setIsSaving(false);
     }
@@ -36,7 +76,12 @@ export default function EditProfilePage() {
     <div className="flex flex-col">
       <div className="flex-1 p-4 sm:p-6 space-y-6 max-w-2xl">
         <div className="mb-4">
-          <Button variant="ghost" size="sm" asChild className="-ml-3 text-muted-foreground">
+          <Button
+            variant="ghost"
+            size="sm"
+            asChild
+            className="-ml-3 text-muted-foreground"
+          >
             <Link href="/settings">
               <ArrowLeft className="mr-2 h-4 w-4" />
               Back to Settings
@@ -44,7 +89,7 @@ export default function EditProfilePage() {
           </Button>
         </div>
 
-        <Card className="border-border/40 animate-fade-in">
+        <Card className="border-border/60 animate-fade-in">
           <CardHeader>
             <CardTitle>Personal Information</CardTitle>
             <CardDescription>
@@ -55,24 +100,55 @@ export default function EditProfilePage() {
             {loading ? (
               <div className="flex items-center gap-2">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                <span className="text-sm text-muted-foreground">Loading...</span>
+                <span className="text-sm text-muted-foreground">
+                  Loading...
+                </span>
               </div>
             ) : (
               <form onSubmit={handleSave} className="space-y-6">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/gif,image/webp"
+                  onChange={handleAvatarChange}
+                  className="hidden"
+                />
+
                 {/* Avatar upload */}
-                <div className="flex items-center gap-6">
-                  <div className="relative group cursor-pointer">
-                    <div className="flex h-20 w-20 items-center justify-center rounded-full bg-primary/20 text-primary font-bold text-2xl uppercase overflow-hidden border-2 border-primary/30">
-                      {user?.email?.[0] || "?"}
+                <div className="flex items-center gap-5">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="relative group cursor-pointer rounded-full focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    aria-label="Change profile photo"
+                  >
+                    <div className="flex h-20 w-20 items-center justify-center rounded-full bg-primary/15 text-primary font-bold text-2xl uppercase overflow-hidden border-2 border-primary/30">
+                      {avatarPreview ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={avatarPreview}
+                          alt="Profile avatar"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        user?.email?.[0] || "?"
+                      )}
                     </div>
                     <div className="absolute inset-0 bg-black/60 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                       <Camera className="h-6 w-6 text-white" />
                     </div>
-                  </div>
+                  </button>
                   <div>
                     <h3 className="text-sm font-medium">Profile Photo</h3>
-                    <p className="text-xs text-muted-foreground mb-2">JPG, GIF or PNG. Max size of 2MB.</p>
-                    <Button type="button" variant="outline" size="sm">
+                    <p className="text-xs text-muted-foreground mb-2">
+                      JPG, GIF or PNG. Max size of 2MB.
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
                       Upload new
                     </Button>
                   </div>
@@ -108,14 +184,17 @@ export default function EditProfilePage() {
                     value={user?.email || ""}
                     className="bg-muted/50"
                   />
-                  <p className="text-[10px] text-muted-foreground">
-                    Email address cannot be changed. Contact support if you need to migrate your account.
+                  <p className="text-xs text-muted-foreground">
+                    Email address cannot be changed. Contact support if you need
+                    to migrate your account.
                   </p>
                 </div>
 
-                <div className="flex justify-end pt-4 border-t border-border/40">
+                <div className="flex justify-end pt-4 border-t border-border/60">
                   <Button type="submit" disabled={isSaving}>
-                    {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    {isSaving && (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    )}
                     Save Changes
                   </Button>
                 </div>

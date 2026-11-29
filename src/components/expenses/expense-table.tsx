@@ -32,7 +32,7 @@ interface ExpenseTableProps {
   onSelectAll?: (checked: boolean) => void;
 }
 
-const DESKTOP_GRID_COLS = "36px 84px minmax(130px, 1fr) 110px 100px 120px 120px 64px";
+const DESKTOP_GRID_COLS = "36px 84px minmax(130px, 1fr) 110px 100px 120px 120px 76px";
 
 export function ExpenseTable({
   expenses,
@@ -179,15 +179,16 @@ export function ExpenseTable({
                 {isIncome ? "+" : "-"}{format(expense.amount)}
               </span>
               <span className="text-xs text-muted-foreground truncate" title={expense.notes || ""}>
-                {expense.notes || "—"}
+                {expense.notes || "-"}
               </span>
               <div className="flex items-center justify-end gap-0.5">
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                  className="h-9 w-9 text-muted-foreground hover:text-foreground"
                   onClick={() => onEdit(expense)}
                   title="Edit"
+                  aria-label={`Edit ${expense.title}`}
                 >
                   <Pencil className="h-3.5 w-3.5" />
                 </Button>
@@ -196,8 +197,9 @@ export function ExpenseTable({
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                      className="h-9 w-9 text-muted-foreground hover:text-destructive"
                       title="Delete"
+                      aria-label={`Delete ${expense.title}`}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
@@ -281,19 +283,21 @@ export function ExpenseTable({
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-6 w-6 text-muted-foreground hover:text-foreground"
+                    className="h-9 w-9 text-muted-foreground hover:text-foreground"
                     onClick={() => onEdit(expense)}
+                    aria-label={`Edit ${expense.title}`}
                   >
-                    <Pencil className="h-3 w-3" />
+                    <Pencil className="h-3.5 w-3.5" />
                   </Button>
                   <AlertDialog>
                     <AlertDialogTrigger asChild>
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-6 w-6 text-muted-foreground hover:text-destructive"
+                        className="h-9 w-9 text-muted-foreground hover:text-destructive"
+                        aria-label={`Delete ${expense.title}`}
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       </Button>
                     </AlertDialogTrigger>
                     <AlertDialogContent>

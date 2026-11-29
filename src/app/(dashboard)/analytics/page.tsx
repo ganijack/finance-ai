@@ -84,7 +84,7 @@ export default function AnalyticsPage() {
                 </div>
               ) : (
                 <div className="flex flex-col items-center gap-6">
-                  <div className="h-[280px] w-[280px]">
+                  <div className="h-[240px] sm:h-[280px] w-full max-w-[280px]">
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
                         <Pie
@@ -202,7 +202,7 @@ export default function AnalyticsPage() {
                       />
                       <Bar
                         dataKey="amount"
-                        fill="#6366f1"
+                        fill="#2563eb"
                         radius={[8, 8, 0, 0]}
                       />
                     </BarChart>

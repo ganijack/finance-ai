@@ -47,7 +47,11 @@ export function UserActions({ userId, email, role }: UserActionsProps) {
   };
 
   const handleBan = async () => {
-    if (!confirm(`Are you sure you want to ban ${email}? They will no longer be able to access their dashboard.`)) {
+    if (
+      !confirm(
+        `Are you sure you want to ban ${email}? They will no longer be able to access their dashboard.`
+      )
+    ) {
       return;
     }
 
@@ -74,24 +78,39 @@ export function UserActions({ userId, email, role }: UserActionsProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="h-8 w-8 text-zinc-400 hover:text-white hover:bg-zinc-700" disabled={isLoading}>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-9 w-9 text-muted-foreground hover:text-foreground"
+          disabled={isLoading}
+          aria-label={`Actions for ${email}`}
+        >
           <MoreHorizontal className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48 bg-zinc-900 border-zinc-800 text-zinc-100">
+      <DropdownMenuContent align="end" className="w-48">
         {role === "USER" ? (
-          <DropdownMenuItem onClick={() => handleRoleChange("ADMIN")} className="hover:bg-zinc-800 focus:bg-zinc-800 cursor-pointer text-indigo-400">
+          <DropdownMenuItem
+            onClick={() => handleRoleChange("ADMIN")}
+            className="cursor-pointer text-blue-600 dark:text-blue-400"
+          >
             <Shield className="mr-2 h-4 w-4" />
             Promote to Admin
           </DropdownMenuItem>
         ) : (
-          <DropdownMenuItem onClick={() => handleRoleChange("USER")} className="hover:bg-zinc-800 focus:bg-zinc-800 cursor-pointer">
+          <DropdownMenuItem
+            onClick={() => handleRoleChange("USER")}
+            className="cursor-pointer"
+          >
             <User className="mr-2 h-4 w-4" />
             Demote to User
           </DropdownMenuItem>
         )}
-        <DropdownMenuSeparator className="bg-zinc-800" />
-        <DropdownMenuItem onClick={handleBan} className="text-red-500 hover:bg-red-500/10 focus:bg-red-500/10 hover:text-red-400 focus:text-red-400 cursor-pointer">
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onClick={handleBan}
+          className="text-destructive focus:text-destructive cursor-pointer"
+        >
           <Ban className="mr-2 h-4 w-4" />
           Ban Account
         </DropdownMenuItem>

@@ -435,7 +435,53 @@ export default function WACommercePage() {
                 </div>
               ) : (
                 <>
-                  <div className="rounded-lg border border-border/40 overflow-hidden">
+                  {/* Mobile Card View for Orders */}
+                  <div className="md:hidden divide-y divide-border/60 rounded-lg border border-border/60">
+                    {orders.map((order) => (
+                      <div key={order.id} className="p-3.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-xs text-muted-foreground">
+                            #{order.id.slice(-8)}
+                          </span>
+                          <StatusBadge status={order.status} />
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-sm">
+                            <Phone className="h-3.5 w-3.5 text-muted-foreground" />
+                            <span>+{order.customerPhone}</span>
+                          </div>
+                          <span className="text-sm font-semibold tabular-nums">
+                            {formatCurrency(order.totalAmount)}
+                          </span>
+                        </div>
+                        <div className="space-y-0.5 text-xs text-muted-foreground">
+                          {order.items.map((item) => (
+                            <div key={item.id}>
+                              {item.product.name} x{item.quantity}
+                            </div>
+                          ))}
+                        </div>
+                        <div className="flex items-center justify-between text-xs text-muted-foreground pt-1">
+                          <span>{formatDate(order.createdAt)}</span>
+                          {order.paymentLink && (
+                            <a
+                              href={order.paymentLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-blue-500 hover:text-blue-400 transition-colors"
+                              aria-label="Open payment link"
+                            >
+                              <span>Link Pembayaran</span>
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Table View for Orders */}
+                  <div className="hidden md:block rounded-lg border border-border/40 overflow-hidden">
                     <Table>
                       <TableHeader>
                         <TableRow className="bg-muted/30">
@@ -560,71 +606,145 @@ export default function WACommercePage() {
                   <p className="text-sm mt-1">Tambahkan produk agar muncul di menu WhatsApp</p>
                 </div>
               ) : (
-                <div className="rounded-lg border border-border/40 overflow-hidden">
-                  <Table>
-                    <TableHeader>
-                      <TableRow className="bg-muted/30">
-                        <TableHead className="font-semibold">Nama Produk</TableHead>
-                        <TableHead className="font-semibold">Deskripsi</TableHead>
-                        <TableHead className="font-semibold text-right">Harga</TableHead>
-                        <TableHead className="font-semibold text-center">Pesanan</TableHead>
-                        <TableHead className="font-semibold text-center">Status</TableHead>
-                        <TableHead className="font-semibold text-right">Aksi</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {products.map((product) => (
-                        <TableRow key={product.id} className="hover:bg-muted/20 transition-colors">
-                          <TableCell className="font-medium">{product.name}</TableCell>
-                          <TableCell className="text-sm text-muted-foreground max-w-[200px] truncate">
-                            {product.description || "—"}
-                          </TableCell>
-                          <TableCell className="text-right font-semibold">
+                <>
+                  {/* Mobile Card View for Products */}
+                  <div className="md:hidden divide-y divide-border/60 rounded-lg border border-border/60">
+                    {products.map((product) => (
+                      <div key={product.id} className="p-3.5 space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-medium text-sm truncate">{product.name}</p>
+                            <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5">
+                              {product.description || "-"}
+                            </p>
+                          </div>
+                          <span className="font-semibold text-sm tabular-nums shrink-0">
                             {formatCurrency(product.price)}
-                          </TableCell>
-                          <TableCell className="text-center">
-                            <Badge variant="secondary">{product._count.orderItems}</Badge>
-                          </TableCell>
-                          <TableCell className="text-center">
-                            <button
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between pt-1">
+                          <Badge variant="secondary" className="text-xs">
+                            {product._count.orderItems} pesanan
+                          </Badge>
+                          <div className="flex items-center gap-1">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-9 w-9"
                               onClick={() => handleToggleProduct(product)}
-                              className="transition-colors"
                               title={product.active ? "Nonaktifkan" : "Aktifkan"}
+                              aria-label={product.active ? `Nonaktifkan ${product.name}` : `Aktifkan ${product.name}`}
                             >
                               {product.active ? (
-                                <ToggleRight className="h-6 w-6 text-emerald-500" />
+                                <ToggleRight className="h-5 w-5 text-emerald-500" />
                               ) : (
-                                <ToggleLeft className="h-6 w-6 text-muted-foreground" />
+                                <ToggleLeft className="h-5 w-5 text-muted-foreground" />
                               )}
-                            </button>
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex items-center justify-end gap-1">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => {
-                                  setEditingProduct(product);
-                                  setProductDialogOpen(true);
-                                }}
-                              >
-                                <Pencil className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="text-red-500 hover:text-red-600 hover:bg-red-500/10"
-                                onClick={() => handleDeleteProduct(product.id)}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </div>
-                          </TableCell>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-9 w-9"
+                              onClick={() => {
+                                setEditingProduct(product);
+                                setProductDialogOpen(true);
+                              }}
+                              aria-label={`Edit ${product.name}`}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-9 w-9 text-red-500 hover:text-red-600 hover:bg-red-500/10"
+                              onClick={() => handleDeleteProduct(product.id)}
+                              aria-label={`Hapus ${product.name}`}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Table View for Products */}
+                  <div className="hidden md:block rounded-lg border border-border/40 overflow-hidden">
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="bg-muted/30">
+                          <TableHead className="font-semibold">Nama Produk</TableHead>
+                          <TableHead className="font-semibold">Deskripsi</TableHead>
+                          <TableHead className="font-semibold text-right">Harga</TableHead>
+                          <TableHead className="font-semibold text-center">Pesanan</TableHead>
+                          <TableHead className="font-semibold text-center">Status</TableHead>
+                          <TableHead className="font-semibold text-right">Aksi</TableHead>
                         </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
+                      </TableHeader>
+                      <TableBody>
+                        {products.map((product) => (
+                          <TableRow key={product.id} className="hover:bg-muted/20 transition-colors">
+                            <TableCell className="font-medium">{product.name}</TableCell>
+                            <TableCell className="text-sm text-muted-foreground max-w-[200px] truncate">
+                              {product.description || "-"}
+                            </TableCell>
+                            <TableCell className="text-right font-semibold tabular-nums">
+                              {formatCurrency(product.price)}
+                            </TableCell>
+                            <TableCell className="text-center">
+                              <Badge variant="secondary">{product._count.orderItems}</Badge>
+                            </TableCell>
+                            <TableCell className="text-center">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-9 w-9"
+                                onClick={() => handleToggleProduct(product)}
+                                title={product.active ? "Nonaktifkan" : "Aktifkan"}
+                                aria-label={product.active ? `Nonaktifkan ${product.name}` : `Aktifkan ${product.name}`}
+                              >
+                                {product.active ? (
+                                  <ToggleRight className="h-6 w-6 text-emerald-500" />
+                                ) : (
+                                  <ToggleLeft className="h-6 w-6 text-muted-foreground" />
+                                )}
+                              </Button>
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex items-center justify-end gap-1">
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-9 w-9"
+                                  onClick={() => {
+                                    setEditingProduct(product);
+                                    setProductDialogOpen(true);
+                                  }}
+                                  aria-label={`Edit ${product.name}`}
+                                >
+                                  <Pencil className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-9 w-9 text-red-500 hover:text-red-600 hover:bg-red-500/10"
+                                  onClick={() => handleDeleteProduct(product.id)}
+                                  aria-label={`Hapus ${product.name}`}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </>
               )}
             </CardContent>
           </Card>

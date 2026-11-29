@@ -22,15 +22,24 @@ model Expense {
   user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   receiptId        String?
   receipt          Receipt? @relation(fields: [receiptId], references: [id], onDelete: SetNull)
-  source           String   @default("MANUAL") // MANUAL, AI, RECEIPT
+  orderId          String?
+  order            Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  source           String   @default("MANUAL") // MANUAL, AI, RECEIPT, WA_RECEIPT, WA_VOICE, WA_TEXT, WA_COMMERCE, MIDTRANS_MDR
   type             String   @default("EXPENSE") // INCOME, EXPENSE
+  entityType       String   @default("BUSINESS") // BUSINESS, PERSONAL
+  accountingGroup  String   @default("OPERATIONAL") // SALES, COGS, OPERATIONAL, MDR_FEE, OTHER
+  quantity         Float?
+  unit             String?
+  unitPrice        Float?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
   @@index([userId])
   @@index([userId, date])
   @@index([userId, category])
+  @@index([userId, entityType, date])
   @@index([receiptId])
+  @@index([orderId])
 }
 
 model Receipt {
@@ -51,13 +60,18 @@ model Receipt {
 }
 
 model UserSettings {
-  id       String @id @default(cuid())
-  userId   String @unique
-  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  currency String @default("IDR")
-  theme    String @default("system")
-  language String @default("en")
-  timezone String @default("UTC")
+  id                  String  @id @default(cuid())
+  userId              String  @unique
+  user                User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currency            String  @default("IDR")
+  theme               String  @default("system")
+  language            String  @default("en")
+  timezone            String  @default("UTC")
+  qrisMdrRate         Float   @default(0.007) // 0.7% default QRIS regular rate
+  ewalletMdrRate      Float   @default(0.02)  // 2% GoPay / ShopeePay rate
+  vaFlatFee           Float   @default(4000)  // IDR 4,000 flat Virtual Account fee
+  cogsAlertThreshold  Float   @default(0.05)  // Trigger COGS hike alert at >= 5% unit price increase
+  weeklyReportEnabled Boolean @default(true)
 }
 
 model Notification {
@@ -89,26 +103,30 @@ model Achievement {
 // ==========================================
 
 model User {
-  id        String   @id // Matches Supabase Auth UUID
-  email     String   @unique
-  name      String?
-  username  String?  @unique
-  avatarUrl String?
-  role      String   @default("USER") // USER, ADMIN
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id            String   @id // Matches Supabase Auth UUID
+  email         String   @unique
+  name          String?
+  username      String?  @unique
+  avatarUrl     String?
+  whatsappPhone String?  @unique // E.164 digits without '+', e.g. 6281234567890
+  businessName  String?
+  role          String   @default("USER") // USER, ADMIN
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  expenses      Expense[]
-  receipts      Receipt[]
-  settings      UserSettings?
-  notifications Notification[]
-  achievements  Achievement[]
-  activityLogs  ActivityLog[]
-  loginHistory  LoginHistory[]
-  auditLogs     AuditLog[]
-  feedbacks     Feedback[]
-  products      Product[]
-  orders        Order[]
+  expenses            Expense[]
+  receipts            Receipt[]
+  settings            UserSettings?
+  notifications       Notification[]
+  achievements        Achievement[]
+  activityLogs        ActivityLog[]
+  loginHistory        LoginHistory[]
+  auditLogs           AuditLog[]
+  feedbacks           Feedback[]
+  products            Product[]
+  orders              Order[]
+  pendingTransactions PendingTransaction[]
+  rawMaterialPrices   RawMaterialPrice[]
 }
 
 model ActivityLog {
@@ -227,33 +245,88 @@ model Product {
 }
 
 model Order {
-  id            String   @id @default(cuid())
-  userId        String   
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  customerPhone String   
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customerPhone String
   customerName  String?
   totalAmount   Float
-  status        String   @default("PENDING") // PENDING, PAID, CANCELED
+  status        String    @default("PENDING") // PENDING, PAID, CANCELED
   paymentLink   String?
-  paymentId     String?  // Midtrans transaction ID
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  paymentId     String?   // Midtrans transaction ID
+  paymentType   String?   // qris, gopay, shopeepay, bank_transfer, etc.
+  mdrFee        Float     @default(0)
+  netAmount     Float?    // totalAmount - mdrFee
+  paidAt        DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
-  items         OrderItem[]
+  items    OrderItem[]
+  expenses Expense[]
 
   @@index([userId])
   @@index([customerPhone])
 }
 
 model OrderItem {
-  id        String   @id @default(cuid())
+  id        String  @id @default(cuid())
   orderId   String
-  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
   productId String
-  product   Product  @relation(fields: [productId], references: [id])
+  product   Product @relation(fields: [productId], references: [id])
   quantity  Int
-  price     Float    // Snapshot of price at time of order
+  price     Float   // Snapshot of price at time of order
 
   @@index([orderId])
   @@index([productId])
+}
+
+// ==========================================
+// PKM-KC: HITL, COGS ALERT & IDEMPOTENCY
+// ==========================================
+
+model PendingTransaction {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  merchantPhone String
+  inputChannel  String   // WA_RECEIPT, WA_VOICE, WA_TEXT
+  rawInput      String?  @db.Text
+  waMessageId   String?  @unique // Prevents duplicate processing on Meta webhook retries
+  parsedPayload Json
+  status        String   @default("PENDING_APPROVAL") // PENDING_APPROVAL, EDITING, APPROVED, REJECTED, EXPIRED
+  confidence    Float    @default(0)
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([userId, status])
+  @@index([merchantPhone, status])
+}
+
+model RawMaterialPrice {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  normalizedName String
+  displayName    String
+  unit           String   @default("pcs")
+  unitPrice      Float
+  supplierName   String?
+  receiptId      String?
+  recordedAt     DateTime @default(now())
+
+  @@index([userId, normalizedName, recordedAt])
+}
+
+model WebhookEvent {
+  id             String   @id @default(cuid())
+  provider       String   // MIDTRANS, WHATSAPP
+  idempotencyKey String   @unique // Midtrans format: ${order_id}:${transaction_id}:${transaction_status}
+  orderId        String?
+  status         String   @default("PROCESSED") // PROCESSING, PROCESSED, FAILED
+  payload        Json?
+  processedAt    DateTime @default(now())
+
+  @@index([provider, orderId])
 }

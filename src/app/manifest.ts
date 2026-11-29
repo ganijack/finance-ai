@@ -1,14 +1,14 @@
 import type { MetadataRoute } from 'next'
- 
+
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'FinanceAI',
     short_name: 'FinanceAI',
-    description: 'AI-Powered Personal Finance Platform',
+    description: 'Platform Pembukuan Bisnis & Otomasi WhatsApp',
     start_url: '/',
     display: 'standalone',
-    background_color: '#09090b', // zinc-950
-    theme_color: '#09090b',
+    background_color: '#09090b',
+    theme_color: '#2563eb',
     icons: [
       {
         src: '/logo/favicon.ico',
@@ -19,13 +19,13 @@ export default function manifest(): MetadataRoute.Manifest {
         src: '/logo/apple-touch-icon.png',
         sizes: '192x192',
         type: 'image/png',
-        purpose: 'any maskable',
+        purpose: 'maskable',
       },
       {
         src: '/logo/apple-touch-icon.png',
         sizes: '512x512',
         type: 'image/png',
-        purpose: 'any maskable',
+        purpose: 'maskable',
       },
     ],
   }

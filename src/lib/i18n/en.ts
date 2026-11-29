@@ -10,6 +10,7 @@ export const en = {
   "nav.askAi": "Ask AI",
   "nav.analytics": "Analytics",
   "nav.waCommerce": "WA Commerce",
+  "nav.feedback": "Feedback",
   "nav.settings": "Settings",
   "nav.adminPanel": "Admin Panel",
 

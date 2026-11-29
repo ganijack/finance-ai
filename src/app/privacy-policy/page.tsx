@@ -1,54 +1,82 @@
+import { LandingNavbar } from "@/components/landing/navbar";
+import { LandingFooter } from "@/components/landing/footer";
+
 export default function PrivacyPolicyPage() {
   return (
-    <div style={{ maxWidth: 800, margin: "0 auto", padding: "40px 20px", fontFamily: "system-ui, sans-serif", lineHeight: 1.8, color: "#333" }}>
-      <h1 style={{ fontSize: 28, marginBottom: 8 }}>Privacy Policy</h1>
-      <p style={{ color: "#666", marginBottom: 32 }}>Last updated: August 14, 2026</p>
+    <div className="min-h-dvh bg-background text-foreground flex flex-col">
+      <LandingNavbar />
 
-      <h2>1. Introduction</h2>
-      <p>
-        FinanceAI (&quot;we&quot;, &quot;our&quot;, or &quot;us&quot;) operates a financial management platform with integrated WhatsApp commerce features. 
-        This Privacy Policy explains how we collect, use, and protect your personal information.
-      </p>
+      <main className="flex-1 pt-28 pb-16 sm:pt-32 sm:pb-24">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="rounded-2xl border border-border bg-card p-6 sm:p-10 shadow-xs space-y-6">
+            <div className="border-b border-border pb-5">
+              <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-foreground">
+                Kebijakan Privasi (Privacy Policy)
+              </h1>
+              <p className="text-sm text-muted-foreground mt-2">
+                Terakhir diperbarui: 14 Agustus 2026
+              </p>
+            </div>
 
-      <h2>2. Information We Collect</h2>
-      <ul>
-        <li><strong>Account Information:</strong> Name, email address, and profile details when you register.</li>
-        <li><strong>Financial Data:</strong> Expense records, receipts, and transaction data you input into our platform.</li>
-        <li><strong>WhatsApp Data:</strong> Phone number and message content when you interact with our WhatsApp bot for ordering products.</li>
-        <li><strong>Payment Data:</strong> Transaction details processed through our payment partner (Midtrans). We do not store your credit card or bank details.</li>
-      </ul>
+            <section className="space-y-2">
+              <h2 className="text-lg sm:text-xl font-semibold text-foreground">1. Pendahuluan</h2>
+              <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
+                FinanceAI (&quot;kami&quot;) mengoperasikan platform pencatatan keuangan dengan fitur integrasi pesanan WhatsApp. Kebijakan Privasi ini menjelaskan bagaimana kami mengumpulkan, menggunakan, dan melindungi informasi pribadi Anda.
+              </p>
+            </section>
 
-      <h2>3. How We Use Your Information</h2>
-      <ul>
-        <li>To provide and maintain our financial management services.</li>
-        <li>To process orders and payments through WhatsApp commerce.</li>
-        <li>To send order confirmations and payment links via WhatsApp.</li>
-        <li>To improve our services and user experience.</li>
-      </ul>
+            <section className="space-y-2">
+              <h2 className="text-lg sm:text-xl font-semibold text-foreground">2. Informasi yang Kami Kumpulkan</h2>
+              <ul className="list-disc pl-5 space-y-1.5 text-sm sm:text-base text-muted-foreground leading-relaxed">
+                <li><strong className="text-foreground">Informasi Akun:</strong> Nama, alamat email, dan preferensi mata uang saat Anda mendaftar.</li>
+                <li><strong className="text-foreground">Data Keuangan:</strong> Catatan pemasukan, pengeluaran, foto struk, dan transaksi yang Anda masukkan ke dalam platform.</li>
+                <li><strong className="text-foreground">Data WhatsApp:</strong> Nomor telepon dan isi pesan saat pelanggan berinteraksi dengan bot WhatsApp untuk memesan produk.</li>
+                <li><strong className="text-foreground">Data Pembayaran:</strong> Detail status transaksi yang diproses melalui mitra pembayaran kami (Midtrans). Kami tidak menyimpan nomor kartu kredit atau kredensial perbankan Anda.</li>
+              </ul>
+            </section>
 
-      <h2>4. Data Sharing</h2>
-      <p>
-        We do not sell your personal data. We share information only with:
-      </p>
-      <ul>
-        <li><strong>Meta (WhatsApp):</strong> For message delivery through the WhatsApp Business API.</li>
-        <li><strong>Midtrans:</strong> For secure payment processing.</li>
-      </ul>
+            <section className="space-y-2">
+              <h2 className="text-lg sm:text-xl font-semibold text-foreground">3. Penggunaan Informasi</h2>
+              <ul className="list-disc pl-5 space-y-1.5 text-sm sm:text-base text-muted-foreground leading-relaxed">
+                <li>Menyediakan dan memelihara layanan pencatatan keuangan serta laporan arus kas.</li>
+                <li>Memproses pesanan pelanggan dan tautan pembayaran melalui fitur WA Commerce.</li>
+                <li>Mengirimkan konfirmasi pesanan dan status pembayaran melalui WhatsApp.</li>
+                <li>Meningkatkan keandalan layanan dan pengalaman pengguna.</li>
+              </ul>
+            </section>
 
-      <h2>5. Data Security</h2>
-      <p>
-        We implement industry-standard security measures to protect your data, including encryption in transit and at rest.
-      </p>
+            <section className="space-y-2">
+              <h2 className="text-lg sm:text-xl font-semibold text-foreground">4. Pembagian Data Pihak Ketiga</h2>
+              <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
+                Kami tidak menjual data pribadi Anda kepada pihak mana pun. Informasi hanya diteruskan secara terbatas kepada:
+              </p>
+              <ul className="list-disc pl-5 space-y-1.5 text-sm sm:text-base text-muted-foreground leading-relaxed">
+                <li><strong className="text-foreground">Meta (WhatsApp):</strong> Untuk pengiriman pesan melalui WhatsApp Business API.</li>
+                <li><strong className="text-foreground">Midtrans:</strong> Untuk pemrosesan pembayaran pesanan secara aman.</li>
+              </ul>
+            </section>
 
-      <h2>6. Your Rights</h2>
-      <p>
-        You have the right to access, correct, or delete your personal data at any time by contacting us.
-      </p>
+            <section className="space-y-2">
+              <h2 className="text-lg sm:text-xl font-semibold text-foreground">5. Keamanan Data &amp; Hak Pengguna</h2>
+              <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
+                Kami menerapkan enkripsi saat pengiriman data (HTTPS/TLS) dan kontrol akses berbasis akun. Anda berhak mengakses, memperbarui, mengekspor, atau menghapus data transaksi Anda kapan saja melalui dashboard maupun dengan menghubungi kami.
+              </p>
+            </section>
 
-      <h2>7. Contact Us</h2>
-      <p>
-        If you have any questions about this Privacy Policy, please contact us at: <strong>admin@financeai.com</strong>
-      </p>
+            <section className="space-y-2 pt-2 border-t border-border">
+              <h2 className="text-lg sm:text-xl font-semibold text-foreground">6. Kontak</h2>
+              <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
+                Jika Anda memiliki pertanyaan mengenai Kebijakan Privasi ini, hubungi kami melalui email:{" "}
+                <a href="mailto:admin@financeai.com" className="font-semibold text-blue-600 dark:text-blue-400 hover:underline">
+                  admin@financeai.com
+                </a>
+              </p>
+            </section>
+          </div>
+        </div>
+      </main>
+
+      <LandingFooter />
     </div>
   );
 }

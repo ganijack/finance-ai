@@ -14,8 +14,9 @@ export function AnnouncementBanner() {
         const res = await fetch("/api/announcements");
         const data = await res.json();
         if (Array.isArray(data) && data.length > 0) {
-          // Check if user dismissed this specific announcement
-          const dismissed = localStorage.getItem(`dismissed_announcement_${data[0].id}`);
+          const dismissed = localStorage.getItem(
+            `dismissed_announcement_${data[0].id}`
+          );
           if (!dismissed) {
             setAnnouncements(data);
           }
@@ -38,21 +39,25 @@ export function AnnouncementBanner() {
   };
 
   return (
-    <div className="bg-indigo-600 px-4 py-2.5 sm:px-6 lg:px-8">
-      <div className="flex items-center justify-between gap-x-6 max-w-7xl mx-auto">
-        <div className="flex items-center gap-x-3">
-          <Megaphone className="h-5 w-5 text-white opacity-80" aria-hidden="true" />
-          <p className="text-sm/6 font-medium text-white">
+    <div className="bg-blue-600 px-4 py-2 sm:px-6 lg:px-8">
+      <div className="flex items-center justify-between gap-x-4 max-w-7xl mx-auto">
+        <div className="flex items-center gap-x-3 min-w-0">
+          <Megaphone
+            className="h-4 w-4 text-white opacity-90 shrink-0"
+            aria-hidden="true"
+          />
+          <p className="text-xs sm:text-sm font-medium text-white truncate">
             <strong className="mr-2">{current.title}</strong>
             <span className="opacity-90">{current.content}</span>
           </p>
         </div>
-        <div className="flex flex-1 justify-end">
-          <Button 
-            variant="ghost" 
-            size="icon" 
-            className="h-7 w-7 text-white hover:bg-indigo-500 hover:text-white"
+        <div className="flex shrink-0 justify-end">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9 text-white hover:bg-blue-700 hover:text-white"
             onClick={handleDismiss}
+            aria-label="Dismiss announcement"
           >
             <X className="h-4 w-4" />
           </Button>

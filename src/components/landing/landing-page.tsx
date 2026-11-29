@@ -7,9 +7,9 @@ import { LandingFooter } from "./footer";
 
 export function LandingPage() {
   return (
-    <div className="flex min-h-screen flex-col bg-background selection:bg-blue-500/20">
+    <div className="flex min-h-dvh flex-col bg-background selection:bg-blue-500/20">
       <LandingNavbar />
-      <main>
+      <main className="flex-1">
         <HeroSection />
         <FeaturesSection />
         <HowItWorksLanding />

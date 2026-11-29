@@ -17,7 +17,13 @@ import { Plus, Trash2, CheckCircle2, AlertTriangle } from "lucide-react";
 import { useCurrency } from "@/components/providers/currency-provider";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { CATEGORIES } from "@/lib/constants";
 
 interface ReceiptReviewProps {
@@ -37,7 +43,11 @@ export function ReceiptReview({ initialData, onCancel }: ReceiptReviewProps) {
     return items.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
   };
 
-  const handleItemChange = (index: number, field: keyof ReceiptItem, value: string | number) => {
+  const handleItemChange = (
+    index: number,
+    field: keyof ReceiptItem,
+    value: string | number
+  ) => {
     const newItems = [...items];
     newItems[index] = { ...newItems[index], [field]: value };
     setItems(newItems);
@@ -48,7 +58,10 @@ export function ReceiptReview({ initialData, onCancel }: ReceiptReviewProps) {
   };
 
   const handleAddItem = () => {
-    setItems([...items, { title: "New Item", amount: 0, category: "Other", notes: "" }]);
+    setItems([
+      ...items,
+      { title: "New Item", amount: 0, category: "Other", notes: "" },
+    ]);
   };
 
   const handleSave = async () => {
@@ -56,7 +69,7 @@ export function ReceiptReview({ initialData, onCancel }: ReceiptReviewProps) {
       toast.error("Store name is required");
       return;
     }
-    
+
     if (items.length === 0) {
       toast.error("At least one item is required");
       return;
@@ -96,26 +109,26 @@ export function ReceiptReview({ initialData, onCancel }: ReceiptReviewProps) {
 
   const computedTotal = calculateTotal();
   const discrepancy = Math.abs(computedTotal - initialData.total);
-  const hasDiscrepancy = discrepancy > 0.1 && initialData.total > 0; // Floating point tolerance
+  const hasDiscrepancy = discrepancy > 0.1 && initialData.total > 0;
 
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="store">Store Name</Label>
-          <Input 
-            id="store" 
-            value={store} 
-            onChange={(e) => setStore(e.target.value)} 
+          <Input
+            id="store"
+            value={store}
+            onChange={(e) => setStore(e.target.value)}
           />
         </div>
         <div className="space-y-2">
           <Label htmlFor="date">Transaction Date</Label>
-          <Input 
-            id="date" 
+          <Input
+            id="date"
             type="date"
-            value={date} 
-            onChange={(e) => setDate(e.target.value)} 
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
           />
         </div>
       </div>
@@ -123,64 +136,83 @@ export function ReceiptReview({ initialData, onCancel }: ReceiptReviewProps) {
       {/* Mobile: Card layout */}
       <div className="md:hidden space-y-3">
         {items.map((item, index) => (
-          <div key={index} className="rounded-lg border border-border/40 bg-card p-4 space-y-3">
+          <div
+            key={index}
+            className="rounded-lg border border-border/60 bg-card p-4 space-y-3"
+          >
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-muted-foreground">Item {index + 1}</span>
-              <Button 
-                variant="ghost" 
-                size="icon" 
-                className="h-7 w-7 text-muted-foreground hover:text-destructive"
+              <span className="text-xs font-medium text-muted-foreground">
+                Item {index + 1}
+              </span>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-9 w-9 text-muted-foreground hover:text-destructive"
                 onClick={() => handleDeleteItem(index)}
+                aria-label={`Delete item ${index + 1}`}
               >
-                <Trash2 className="h-3.5 w-3.5" />
+                <Trash2 className="h-4 w-4" />
               </Button>
             </div>
-            <Input 
-              value={item.title} 
-              onChange={(e) => handleItemChange(index, "title", e.target.value)} 
+            <Input
+              value={item.title}
+              onChange={(e) => handleItemChange(index, "title", e.target.value)}
               className="h-9"
               placeholder="Item name"
             />
             <div className="grid grid-cols-2 gap-2">
-              <Select 
-                value={item.category.toLowerCase()} 
-                onValueChange={(value) => handleItemChange(index, "category", value)}
+              <Select
+                value={item.category.toLowerCase()}
+                onValueChange={(value) =>
+                  handleItemChange(index, "category", value)
+                }
               >
                 <SelectTrigger className="h-9">
                   <SelectValue placeholder="Category" />
                 </SelectTrigger>
                 <SelectContent>
-                  {CATEGORIES.map(c => (
+                  {CATEGORIES.map((c) => (
                     <SelectItem key={c.value} value={c.value}>
                       {c.label}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              <Input 
+              <Input
                 type="number"
-                value={item.amount} 
-                onChange={(e) => handleItemChange(index, "amount", parseFloat(e.target.value) || 0)} 
+                value={item.amount}
+                onChange={(e) =>
+                  handleItemChange(
+                    index,
+                    "amount",
+                    parseFloat(e.target.value) || 0
+                  )
+                }
                 className="h-9 text-right"
                 placeholder="Amount"
               />
             </div>
-            <Input 
-              value={item.notes || ""} 
-              onChange={(e) => handleItemChange(index, "notes", e.target.value)} 
+            <Input
+              value={item.notes || ""}
+              onChange={(e) => handleItemChange(index, "notes", e.target.value)}
               className="h-9"
               placeholder="Notes (optional)"
             />
           </div>
         ))}
-        <Button variant="outline" size="sm" onClick={handleAddItem} className="w-full">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={handleAddItem}
+          className="w-full"
+        >
           <Plus className="mr-2 h-4 w-4" />
           Add Row
         </Button>
       </div>
 
       {/* Desktop: Table layout */}
-      <div className="hidden md:block rounded-md border border-border/40 bg-card">
+      <div className="hidden md:block rounded-md border border-border/60 bg-card">
         <Table>
           <TableHeader>
             <TableRow>
@@ -195,22 +227,26 @@ export function ReceiptReview({ initialData, onCancel }: ReceiptReviewProps) {
             {items.map((item, index) => (
               <TableRow key={index}>
                 <TableCell>
-                  <Input 
-                    value={item.title} 
-                    onChange={(e) => handleItemChange(index, "title", e.target.value)} 
-                    className="h-8"
+                  <Input
+                    value={item.title}
+                    onChange={(e) =>
+                      handleItemChange(index, "title", e.target.value)
+                    }
+                    className="h-9"
                   />
                 </TableCell>
                 <TableCell>
-                  <Select 
-                    value={item.category.toLowerCase()} 
-                    onValueChange={(value) => handleItemChange(index, "category", value)}
+                  <Select
+                    value={item.category.toLowerCase()}
+                    onValueChange={(value) =>
+                      handleItemChange(index, "category", value)
+                    }
                   >
-                    <SelectTrigger className="h-8">
+                    <SelectTrigger className="h-9">
                       <SelectValue placeholder="Category" />
                     </SelectTrigger>
                     <SelectContent>
-                      {CATEGORIES.map(c => (
+                      {CATEGORIES.map((c) => (
                         <SelectItem key={c.value} value={c.value}>
                           {c.label}
                         </SelectItem>
@@ -219,27 +255,36 @@ export function ReceiptReview({ initialData, onCancel }: ReceiptReviewProps) {
                   </Select>
                 </TableCell>
                 <TableCell>
-                  <Input 
-                    value={item.notes || ""} 
-                    onChange={(e) => handleItemChange(index, "notes", e.target.value)} 
-                    className="h-8"
+                  <Input
+                    value={item.notes || ""}
+                    onChange={(e) =>
+                      handleItemChange(index, "notes", e.target.value)
+                    }
+                    className="h-9"
                     placeholder="Optional"
                   />
                 </TableCell>
                 <TableCell>
-                  <Input 
+                  <Input
                     type="number"
-                    value={item.amount} 
-                    onChange={(e) => handleItemChange(index, "amount", parseFloat(e.target.value) || 0)} 
-                    className="h-8 text-right"
+                    value={item.amount}
+                    onChange={(e) =>
+                      handleItemChange(
+                        index,
+                        "amount",
+                        parseFloat(e.target.value) || 0
+                      )
+                    }
+                    className="h-9 text-right"
                   />
                 </TableCell>
                 <TableCell className="text-right">
-                  <Button 
-                    variant="ghost" 
-                    size="icon" 
-                    className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-9 w-9 text-muted-foreground hover:text-destructive"
                     onClick={() => handleDeleteItem(index)}
+                    aria-label={`Delete item ${index + 1}`}
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>
@@ -248,8 +293,13 @@ export function ReceiptReview({ initialData, onCancel }: ReceiptReviewProps) {
             ))}
           </TableBody>
         </Table>
-        <div className="flex items-center p-2 border-t border-border/40">
-          <Button variant="ghost" size="sm" onClick={handleAddItem} className="text-muted-foreground">
+        <div className="flex items-center p-2 border-t border-border/60">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleAddItem}
+            className="text-muted-foreground"
+          >
             <Plus className="mr-2 h-4 w-4" />
             Add Row
           </Button>
@@ -259,12 +309,15 @@ export function ReceiptReview({ initialData, onCancel }: ReceiptReviewProps) {
       <div className="flex flex-col gap-2 rounded-lg bg-muted/50 p-4">
         <div className="flex items-center justify-between font-medium">
           <span>Sum of Items:</span>
-          <span>{format(computedTotal)}</span>
+          <span className="tabular-nums">{format(computedTotal)}</span>
         </div>
         {hasDiscrepancy && (
           <div className="flex items-center gap-2 text-sm text-amber-500">
-            <AlertTriangle className="h-4 w-4" />
-            <span>AI detected a total of {format(initialData.total)} on the receipt. Please verify the items above.</span>
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>
+              Detected total of {format(initialData.total)} on the receipt.
+              Please verify the items above.
+            </span>
           </div>
         )}
       </div>

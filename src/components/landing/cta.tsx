@@ -7,25 +7,24 @@ import { MessageSquareText } from "lucide-react";
 
 export function CtaSection() {
   return (
-    <section className="relative py-20 sm:py-28">
+    <section className="relative py-16 sm:py-28">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 16 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
-          transition={{ duration: 0.4 }}
+          transition={{ type: "spring", bounce: 0, duration: 0.45 }}
           className="relative overflow-hidden rounded-3xl border border-border bg-card shadow-sm"
         >
-          {/* Content */}
-          <div className="relative text-center py-16 sm:py-20 px-6 sm:px-12">
+          <div className="relative text-center py-12 sm:py-20 px-5 sm:px-12">
             <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 mb-6">
               <MessageSquareText className="h-6 w-6" />
             </div>
 
-            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight mb-4">
+            <h2 className="text-2xl sm:text-4xl font-bold tracking-tight mb-4">
               Mulai Kelola Bisnis Anda Lebih Rapi
             </h2>
-            <p className="text-muted-foreground text-lg max-w-xl mx-auto mb-8 leading-relaxed">
+            <p className="text-muted-foreground text-base sm:text-lg max-w-xl mx-auto mb-8 leading-relaxed">
               Bergabunglah dengan FinanceAI untuk mempermudah penerimaan pesanan pelanggan dan pembukuan keuangan harian bisnis Anda.
             </p>
 

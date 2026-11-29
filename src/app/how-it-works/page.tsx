@@ -1,93 +1,99 @@
 "use client";
 
+import Link from "next/link";
 import { LandingNavbar } from "@/components/landing/navbar";
 import { LandingFooter } from "@/components/landing/footer";
+import { Button } from "@/components/ui/button";
 import { motion } from "framer-motion";
-import { Brain, Receipt, BarChart3, ScanLine, Send, Coffee } from "lucide-react";
+import { MessageSquareText, BarChart3, ScanLine, Send, Coffee } from "lucide-react";
 
-export default function AIPage() {
+const springTransition = {
+  type: "spring" as const,
+  bounce: 0,
+  duration: 0.45,
+};
+
+export default function HowItWorksPage() {
   return (
-    <div className="min-h-screen bg-background selection:bg-indigo-500/30">
+    <div className="min-h-dvh bg-background text-foreground flex flex-col selection:bg-blue-500/20">
       <LandingNavbar />
 
-      <main className="pt-24 pb-16 sm:pt-32 sm:pb-24 overflow-hidden">
+      <main className="flex-1 pt-28 pb-16 sm:pt-32 sm:pb-24 overflow-hidden">
         {/* Hero Section */}
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center mb-24">
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center mb-16 sm:mb-24">
           <motion.div
-            initial={{ opacity: 0, y: 20 }}
+            initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
+            transition={springTransition}
           >
-            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight mb-6">
+            <h1 className="text-3xl sm:text-5xl lg:text-6xl font-bold tracking-tight mb-5">
               Cara Kerja <span className="text-blue-600 dark:text-blue-400">FinanceAI</span>
             </h1>
-            <p className="text-lg text-muted-foreground max-w-2xl mx-auto leading-relaxed">
-              Pencatatan keuangan bisnis dan pesanan WhatsApp dirancang tanpa ribet.
-              Cukup kirim pesan atau unggah foto struk, dan sistem kami merangkum semuanya.
+            <p className="text-base sm:text-lg text-muted-foreground max-w-2xl mx-auto leading-relaxed">
+              Pencatatan keuangan bisnis dan pesanan WhatsApp dirancang praktis.
+              Cukup kirim pesan atau unggah foto struk, dan sistem merangkum semuanya ke laporan Anda.
             </p>
           </motion.div>
         </div>
 
-        {/* Feature 1: AI Input */}
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-32">
-          <div className="grid lg:grid-cols-2 gap-12 lg:gap-20 items-center">
+        {/* Feature 1: Natural Text Input */}
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-20 sm:mb-28">
+          <div className="grid lg:grid-cols-2 gap-10 lg:gap-20 items-center">
             <motion.div
-              initial={{ opacity: 0, x: -30 }}
-              whileInView={{ opacity: 1, x: 0 }}
+              initial={{ opacity: 0, y: 16 }}
+              whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
-              transition={{ duration: 0.5 }}
+              transition={springTransition}
             >
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-400 mb-6">
-                <Brain className="h-6 w-6" />
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 mb-5">
+                <MessageSquareText className="h-6 w-6" />
               </div>
-              <h2 className="text-3xl font-bold mb-4">1. Type Naturally (AI Input)</h2>
-              <p className="text-muted-foreground text-lg mb-6 leading-relaxed">
-                Forget filling out tedious forms. Just tell our AI what you spent your money on, using your own words. It understands context, amounts, and categories instantly.
+              <h2 className="text-2xl sm:text-3xl font-bold mb-4">1. Catat dengan Kalimat Biasa</h2>
+              <p className="text-muted-foreground text-base sm:text-lg mb-6 leading-relaxed">
+                Tidak perlu mengisi banyak kolom formulir. Cukup tuliskan pengeluaran atau pemasukan dengan bahasa sehari-hari, lalu periksa hasil kategorisasi sebelum disimpan.
               </p>
               <ul className="space-y-3">
                 {[
-                  "Understands Indonesian & English naturally",
-                  "Automatically detects amount and category",
-                  "Saves you 90% of data entry time"
+                  "Mendukung bahasa Indonesia maupun Inggris sehari-hari",
+                  "Mendeteksi nominal, tanggal, dan kategori secara otomatis",
+                  "Dapat mencatat beberapa transaksi sekaligus dalam satu kalimat",
                 ].map((item, i) => (
                   <li key={i} className="flex items-center gap-3 text-sm font-medium">
-                    <div className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+                    <div className="h-1.5 w-1.5 rounded-full bg-blue-600 shrink-0" />
                     {item}
                   </li>
                 ))}
               </ul>
             </motion.div>
-            
-            {/* CSS Mockup for AI Input */}
+
+            {/* CSS Mockup for Input */}
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
+              initial={{ opacity: 0, scale: 0.97 }}
               whileInView={{ opacity: 1, scale: 1 }}
               viewport={{ once: true }}
-              transition={{ duration: 0.5, delay: 0.2 }}
-              className="relative rounded-2xl border border-border bg-card p-6 shadow-md"
+              transition={{ ...springTransition, delay: 0.08 }}
+              className="relative rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-md"
             >
-              
               <div className="space-y-4">
-                {/* User Message */}
                 <div className="flex justify-end">
-                  <div className="bg-indigo-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 max-w-[80%] shadow-md">
+                  <div className="bg-blue-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 max-w-[85%] shadow-xs">
                     <p className="text-sm">Makan siang di warteg tadi habis 35rb</p>
                   </div>
                 </div>
-                {/* AI Response */}
                 <div className="flex justify-start">
-                  <div className="bg-muted rounded-2xl rounded-tl-sm px-4 py-3 max-w-[80%] border border-border shadow-sm">
-                    <p className="text-sm font-medium text-foreground mb-1">Expense Added!</p>
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <span className="flex items-center gap-1 bg-background px-2 py-1 rounded-md border border-border"><Coffee className="h-3 w-3 text-orange-400" /> Food & Drink</span>
-                      <span className="font-mono text-foreground font-semibold">Rp 35.000</span>
+                  <div className="bg-muted rounded-2xl rounded-tl-sm px-4 py-3 max-w-[85%] border border-border shadow-xs">
+                    <p className="text-sm font-medium text-foreground mb-1.5">Transaksi Terbaca</p>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <span className="inline-flex items-center gap-1 bg-background px-2 py-1 rounded-md border border-border">
+                        <Coffee className="h-3 w-3 text-amber-500" /> Makanan &amp; Minuman
+                      </span>
+                      <span className="font-mono text-foreground font-semibold tabular-nums">Rp 35.000</span>
                     </div>
                   </div>
                 </div>
-                {/* Input Field */}
-                <div className="mt-8 flex items-center gap-2 bg-background border border-border rounded-full p-2 pl-4 shadow-inner">
-                  <p className="text-sm text-muted-foreground flex-1">Type an expense...</p>
-                  <div className="h-8 w-8 rounded-full bg-indigo-500 flex items-center justify-center shadow-lg">
+                <div className="mt-6 flex items-center gap-2 bg-background border border-border rounded-full p-2 pl-4">
+                  <p className="text-sm text-muted-foreground flex-1 truncate">Ketik pengeluaran Anda...</p>
+                  <div className="h-8 w-8 rounded-full bg-blue-600 flex items-center justify-center shrink-0">
                     <Send className="h-4 w-4 text-white ml-0.5" />
                   </div>
                 </div>
@@ -97,56 +103,52 @@ export default function AIPage() {
         </div>
 
         {/* Feature 2: Receipt Scanner */}
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-32">
-          <div className="grid lg:grid-cols-2 gap-12 lg:gap-20 items-center">
-            {/* CSS Mockup for Receipt Scanner */}
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-20 sm:mb-28">
+          <div className="grid lg:grid-cols-2 gap-10 lg:gap-20 items-center">
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
+              initial={{ opacity: 0, scale: 0.97 }}
               whileInView={{ opacity: 1, scale: 1 }}
               viewport={{ once: true }}
-              transition={{ duration: 0.5, delay: 0.2 }}
-              className="relative rounded-2xl border border-border bg-card p-6 shadow-md order-2 lg:order-1"
+              transition={{ ...springTransition, delay: 0.08 }}
+              className="relative rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-md order-2 lg:order-1"
             >
-              
-              <div className="relative aspect-[3/4] bg-background rounded-xl border border-border overflow-hidden flex items-center justify-center group">
-                {/* Real Receipt Image */}
+              <div className="relative aspect-[3/4] max-w-[320px] mx-auto bg-background rounded-xl border border-border overflow-hidden flex items-center justify-center group">
                 <img
                   src="/struk.jpg"
-                  alt="Receipt"
+                  alt="Contoh struk belanja yang dipindai"
                   className="absolute inset-0 w-full h-full object-cover object-top opacity-90"
                 />
-                {/* Scanning Overlay */}
-                <div className="absolute inset-0 bg-emerald-500/5 group-hover:bg-emerald-500/10 transition-colors pointer-events-none" />
-                <motion.div 
-                  className="absolute left-0 right-0 h-1 bg-emerald-400 shadow-[0_0_15px_rgba(52,211,153,0.8)]"
-                  animate={{ top: ["0%", "100%", "0%"] }}
-                  transition={{ duration: 3, repeat: Infinity, ease: "linear" }}
+                <div className="absolute inset-0 bg-emerald-500/5 pointer-events-none" />
+                <motion.div
+                  className="absolute left-0 right-0 h-0.5 bg-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.7)]"
+                  animate={{ top: ["5%", "95%", "5%"] }}
+                  transition={{ duration: 3.5, repeat: Infinity, ease: "easeInOut" }}
                 />
               </div>
             </motion.div>
 
             <motion.div
-              initial={{ opacity: 0, x: 30 }}
-              whileInView={{ opacity: 1, x: 0 }}
+              initial={{ opacity: 0, y: 16 }}
+              whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
-              transition={{ duration: 0.5 }}
+              transition={springTransition}
               className="order-1 lg:order-2"
             >
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400 mb-6">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 mb-5">
                 <ScanLine className="h-6 w-6" />
               </div>
-              <h2 className="text-3xl font-bold mb-4">2. Scan Receipts</h2>
-              <p className="text-muted-foreground text-lg mb-6 leading-relaxed">
-                Got a physical receipt? Just snap a picture. Our intelligent scanner reads the merchant, items, date, and total amount with incredible accuracy.
+              <h2 className="text-2xl sm:text-3xl font-bold mb-4">2. Pindai Foto Struk Belanja</h2>
+              <p className="text-muted-foreground text-base sm:text-lg mb-6 leading-relaxed">
+                Punya struk belanja fisik? Ambil foto atau unggah gambarnya. Sistem akan membaca nama toko, tanggal, daftar barang, dan total harga untuk langsung Anda tinjau.
               </p>
               <ul className="space-y-3">
                 {[
-                  "Works with crumpled or faded receipts",
-                  "Extracts totals and tax automatically",
-                  "Attaches the receipt image for your records"
+                  "Mendukung format foto JPG, PNG, maupun dokumen PDF",
+                  "Mengekstrak rincian per item beserta total belanja",
+                  "Dilengkapi halaman tinjauan sebelum disimpan ke pembukuan",
                 ].map((item, i) => (
                   <li key={i} className="flex items-center gap-3 text-sm font-medium">
-                    <div className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    <div className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
                     {item}
                   </li>
                 ))}
@@ -155,65 +157,65 @@ export default function AIPage() {
           </div>
         </div>
 
-        {/* Feature 3: Smart Dashboard */}
+        {/* Feature 3: Automated Dashboard */}
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid lg:grid-cols-2 gap-12 lg:gap-20 items-center">
+          <div className="grid lg:grid-cols-2 gap-10 lg:gap-20 items-center">
             <motion.div
-              initial={{ opacity: 0, x: -30 }}
-              whileInView={{ opacity: 1, x: 0 }}
+              initial={{ opacity: 0, y: 16 }}
+              whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
-              transition={{ duration: 0.5 }}
+              transition={springTransition}
             >
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-purple-500/10 text-purple-400 mb-6">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 mb-5">
                 <BarChart3 className="h-6 w-6" />
               </div>
-              <h2 className="text-3xl font-bold mb-4">3. Automated Dashboard</h2>
-              <p className="text-muted-foreground text-lg mb-6 leading-relaxed">
-                Watch your data come to life. The AI organizes all your inputs into beautiful, easy-to-understand charts. It even gives you personalized insights to help you save.
+              <h2 className="text-2xl sm:text-3xl font-bold mb-4">3. Laporan &amp; Analisis Otomatis</h2>
+              <p className="text-muted-foreground text-base sm:text-lg mb-6 leading-relaxed">
+                Seluruh transaksi dari input teks, pindaian struk, maupun pesanan WhatsApp yang lunas langsung tersusun dalam grafik arus kas dan distribusi kategori.
               </p>
-              <ul className="space-y-3">
+              <ul className="space-y-3 mb-8">
                 {[
-                  "Real-time expense categorization",
-                  "Predictive budget warnings",
-                  "Actionable tips to reduce spending"
+                  "Rekap pemasukan, pengeluaran, dan saldo bersih harian hingga tahunan",
+                  "Ekspor laporan ke format Excel, PDF, CSV, atau JSON",
+                  "Ringkasan kesehatan arus kas dan rekomendasi penghematan",
                 ].map((item, i) => (
                   <li key={i} className="flex items-center gap-3 text-sm font-medium">
-                    <div className="h-1.5 w-1.5 rounded-full bg-purple-500" />
+                    <div className="h-1.5 w-1.5 rounded-full bg-blue-600 shrink-0" />
                     {item}
                   </li>
                 ))}
               </ul>
+              <Button size="lg" asChild className="bg-blue-600 hover:bg-blue-700 text-white font-medium h-11 px-6">
+                <Link href="/register">Mulai Gunakan FinanceAI</Link>
+              </Button>
             </motion.div>
-            
+
             {/* CSS Mockup for Dashboard */}
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
+              initial={{ opacity: 0, scale: 0.97 }}
               whileInView={{ opacity: 1, scale: 1 }}
               viewport={{ once: true }}
-              transition={{ duration: 0.5, delay: 0.2 }}
-              className="relative rounded-2xl border border-border bg-card p-6 shadow-md"
+              transition={{ ...springTransition, delay: 0.08 }}
+              className="relative rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-md"
             >
               <div className="space-y-4">
-                {/* Stats Row */}
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="bg-background border border-border rounded-xl p-4">
                     <p className="text-xs text-muted-foreground mb-1">Total Pengeluaran</p>
-                    <p className="text-xl font-bold">Rp 3.500.000</p>
+                    <p className="text-lg sm:text-xl font-bold tabular-nums">Rp 3.500.000</p>
                   </div>
                   <div className="bg-background border border-border rounded-xl p-4">
                     <p className="text-xs text-muted-foreground mb-1">Estimasi Akhir Bulan</p>
-                    <p className="text-xl font-bold text-blue-600 dark:text-blue-400">Rp 4.200.000</p>
+                    <p className="text-lg sm:text-xl font-bold text-blue-600 dark:text-blue-400 tabular-nums">Rp 4.200.000</p>
                   </div>
                 </div>
-                
-                {/* Chart Area */}
+
                 <div className="bg-background border border-border rounded-xl p-4 h-32 flex items-end gap-2 justify-between">
                   {[40, 60, 45, 80, 55, 90, 70].map((h, i) => (
-                    <div key={i} className="w-full rounded-t-md bg-blue-500/60" style={{ height: `${h}%` }} />
+                    <div key={i} className="w-full rounded-t-md bg-blue-600/70" style={{ height: `${h}%` }} />
                   ))}
                 </div>
-                
-                {/* Insight */}
+
                 <div className="bg-muted/50 border border-border rounded-xl p-3 flex items-start gap-3">
                   <BarChart3 className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
                   <p className="text-xs text-muted-foreground leading-relaxed">

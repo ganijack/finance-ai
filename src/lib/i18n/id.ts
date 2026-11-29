@@ -12,6 +12,7 @@ export const id: Translations = {
   "nav.askAi": "Tanya AI",
   "nav.analytics": "Analisis",
   "nav.waCommerce": "WA Commerce",
+  "nav.feedback": "Masukan",
   "nav.settings": "Pengaturan",
   "nav.adminPanel": "Panel Admin",
 

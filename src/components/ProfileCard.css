@@ -563,3 +563,17 @@
     border-radius: 50px;
   }
 }
+
+.pc-card {
+  max-width: calc(100vw - 2rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pc-card,
+  .pc-shine,
+  .pc-glare {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}

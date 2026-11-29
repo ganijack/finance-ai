@@ -179,7 +179,7 @@ export default function SettingsPage() {
                           month: "long",
                           year: "numeric",
                         })
-                      : "—"}
+                      : "-"}
                   </p>
                 </div>
               </div>
@@ -211,7 +211,7 @@ export default function SettingsPage() {
                     </span>
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent className="w-[320px] p-0" align="start">
+                <PopoverContent className="w-[min(320px,calc(100vw-2rem))] p-0" align="start">
                   <div className="p-3 border-b border-border/40">
                     <div className="relative">
                       <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -275,7 +275,7 @@ export default function SettingsPage() {
                     variant={language === "en" ? "default" : "outline"}
                     size="sm"
                     onClick={() => setLanguage("en")}
-                    className="h-7 px-3 text-xs"
+                    className="h-9 px-3.5 text-xs"
                   >
                     EN
                   </Button>
@@ -283,7 +283,7 @@ export default function SettingsPage() {
                     variant={language === "id" ? "default" : "outline"}
                     size="sm"
                     onClick={() => setLanguage("id")}
-                    className="h-7 px-3 text-xs"
+                    className="h-9 px-3.5 text-xs"
                   >
                     ID
                   </Button>

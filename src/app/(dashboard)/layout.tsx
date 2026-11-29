@@ -38,11 +38,11 @@ export default async function DashboardLayout({
   }
 
   return (
-    <div className="min-h-svh bg-background">
+    <div className="min-h-dvh bg-background">
       <AnnouncementBanner />
       <Sidebar isAdmin={isAdmin} />
-      <main className="lg:pl-64 flex flex-col min-h-screen">
-        <DashboardHeader />
+      <main className="lg:pl-64 flex flex-col min-h-dvh">
+        <DashboardHeader isAdmin={isAdmin} />
         <DashboardProviders>
           {children}
         </DashboardProviders>

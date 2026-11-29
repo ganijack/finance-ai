@@ -26,13 +26,13 @@ const socialLinks = [
 
 export function LandingFooter() {
   return (
-    <footer className="border-t border-border bg-card/40">
+    <footer className="border-t border-border bg-card/40 pb-safe">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Main Footer */}
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-8 py-12 sm:py-16">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-8 py-12 sm:py-16">
           {/* Brand */}
-          <div className="md:col-span-2">
-            <Link href="/" className="flex items-center gap-2.5 mb-4">
+          <div className="sm:col-span-2">
+            <Link href="/" className="inline-flex items-center gap-2.5 mb-4">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
                 <Wallet className="h-5 w-5" />
               </div>
@@ -43,7 +43,7 @@ export function LandingFooter() {
             <p className="text-sm text-muted-foreground max-w-sm mb-5 leading-relaxed">
               Platform untuk mengotomatisasi pencatatan pesanan WhatsApp dan pembukuan keuangan bisnis Anda.
             </p>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               {socialLinks.map((social) => {
                 const Icon = social.icon;
                 return (
@@ -52,7 +52,7 @@ export function LandingFooter() {
                     href={social.href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors py-1 px-2.5 rounded-lg border border-border bg-background"
+                    className="inline-flex items-center gap-1.5 min-h-9 text-xs text-muted-foreground hover:text-foreground active:scale-[0.97] transition-[color,transform,background-color] duration-100 py-1.5 px-3 rounded-xl border border-border bg-background hover:bg-accent/50"
                     aria-label={social.label}
                   >
                     <Icon className="h-3.5 w-3.5" />
@@ -65,13 +65,13 @@ export function LandingFooter() {
 
           {/* Navigasi */}
           <div>
-            <h4 className="text-sm font-semibold mb-4 text-foreground">Menu</h4>
-            <ul className="space-y-2.5">
+            <h4 className="text-sm font-semibold mb-3 text-foreground">Menu</h4>
+            <ul className="space-y-1.5">
               {navigationLinks.map((link) => (
                 <li key={link.label}>
                   <Link
                     href={link.href}
-                    className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+                    className="inline-flex items-center min-h-8 text-sm text-muted-foreground hover:text-foreground transition-colors"
                   >
                     {link.label}
                   </Link>
@@ -82,13 +82,13 @@ export function LandingFooter() {
 
           {/* Legal */}
           <div>
-            <h4 className="text-sm font-semibold mb-4 text-foreground">Legalitas</h4>
-            <ul className="space-y-2.5">
+            <h4 className="text-sm font-semibold mb-3 text-foreground">Legalitas</h4>
+            <ul className="space-y-1.5">
               {legalLinks.map((link) => (
                 <li key={link.label}>
                   <Link
                     href={link.href}
-                    className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+                    className="inline-flex items-center min-h-8 text-sm text-muted-foreground hover:text-foreground transition-colors"
                   >
                     {link.label}
                   </Link>
@@ -99,13 +99,13 @@ export function LandingFooter() {
 
           {/* Akun */}
           <div>
-            <h4 className="text-sm font-semibold mb-4 text-foreground">Akses</h4>
-            <ul className="space-y-2.5">
+            <h4 className="text-sm font-semibold mb-3 text-foreground">Akses</h4>
+            <ul className="space-y-1.5">
               {accountLinks.map((link) => (
                 <li key={link.label}>
                   <Link
                     href={link.href}
-                    className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+                    className="inline-flex items-center min-h-8 text-sm text-muted-foreground hover:text-foreground transition-colors"
                   >
                     {link.label}
                   </Link>
