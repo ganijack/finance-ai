@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { handleWhatsAppMessage } from "@/lib/bot-handler";
+import {
+  markWhatsAppMessageAsRead,
+  verifyWhatsAppWebhookSignature,
+} from "@/lib/whatsapp";
 
-// Meta verification
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const mode = url.searchParams.get("hub.mode");
@@ -17,31 +20,34 @@ export async function GET(req: Request) {
   return new NextResponse("Forbidden", { status: 403 });
 }
 
-// Receive messages
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
-    console.log("=== WEBHOOK POST RECEIVED ===");
-    console.log("Body object:", body.object);
+    const rawBody = await req.text();
+    const signature = req.headers.get("x-hub-signature-256");
 
-    if (body.object === "whatsapp_business_account") {
+    if (!verifyWhatsAppWebhookSignature(rawBody, signature)) {
+      return new NextResponse("Invalid webhook signature", { status: 403 });
+    }
+
+    const body = JSON.parse(rawBody);
+
+    if (body.object === "whatsapp_business_account" && Array.isArray(body.entry)) {
       for (const entry of body.entry) {
+        if (!Array.isArray(entry.changes)) continue;
+
         for (const change of entry.changes) {
-          console.log("Change field:", change.field);
-          if (change.value && change.value.messages) {
-            for (const message of change.value.messages) {
-              console.log(">>> MESSAGE FROM:", message.from);
-              console.log(">>> MESSAGE TYPE:", message.type);
-              if (message.type === "text") {
-                console.log(">>> TEXT:", message.text?.body);
-              }
-              const result = await handleWhatsAppMessage(message);
-              console.log(">>> HANDLER RESULT:", result);
+          const messages = change.value?.messages;
+          if (!Array.isArray(messages)) continue;
+
+          for (const message of messages) {
+            if (message.id) {
+              void markWhatsAppMessageAsRead(message.id);
             }
-          } else if (change.value && change.value.statuses) {
-            console.log(">>> STATUS UPDATE (not a message, ignoring)");
-          } else {
-            console.log(">>> No messages in this change");
+            try {
+              await handleWhatsAppMessage(message);
+            } catch (err) {
+              console.error("Failed handling WA message:", message.id, err);
+            }
           }
         }
       }
@@ -53,4 +59,3 @@ export async function POST(req: Request) {
     return new NextResponse("Internal Server Error", { status: 500 });
   }
 }
-
