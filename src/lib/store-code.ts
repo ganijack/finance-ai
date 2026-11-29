@@ -37,15 +37,15 @@ function shortDeterministicHash(input: string): string {
 }
 
 export function buildStoreCode(user: StoreIdentity): string {
-  const cleanUsername = user.username ? slugifyStoreName(user.username) : "";
-  if (cleanUsername.length >= 2) {
-    return cleanUsername;
+  const cleanBusinessName = user.businessName
+    ? slugifyStoreName(user.businessName)
+    : "";
+  if (cleanBusinessName.length >= 2) {
+    return cleanBusinessName;
   }
 
-  const baseSlug =
-    slugifyStoreName(user.businessName || user.name || "") || "toko";
   const suffix = shortDeterministicHash(user.id);
-  return `${baseSlug}-${suffix}`;
+  return `toko-${suffix}`;
 }
 
 export function buildWhatsAppStoreLink(

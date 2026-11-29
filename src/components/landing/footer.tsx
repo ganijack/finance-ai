@@ -10,6 +10,7 @@ const navigationLinks = [
 ];
 
 const legalLinks = [
+  { label: "Syarat & Ketentuan", href: "/terms-of-service" },
   { label: "Kebijakan Privasi", href: "/privacy-policy" },
 ];
 

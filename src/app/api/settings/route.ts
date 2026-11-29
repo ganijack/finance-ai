@@ -339,6 +339,7 @@ export async function PUT(request: NextRequest) {
     const updatedUser = await prisma.user.findUnique({
       where: { id: user.id },
       select: {
+        id: true,
         name: true,
         username: true,
         avatarUrl: true,
@@ -347,6 +348,14 @@ export async function PUT(request: NextRequest) {
       },
     });
 
+    const storeCode = buildStoreCode({
+      id: updatedUser?.id ?? user.id,
+      username: updatedUser?.username,
+      businessName: updatedUser?.businessName,
+      name: updatedUser?.name,
+    });
+    const storeWaLink = buildWhatsAppStoreLink(storeCode);
+
     return NextResponse.json({
       ...settings,
       fullName: updatedUser?.name ?? "",
@@ -354,6 +363,8 @@ export async function PUT(request: NextRequest) {
       avatarUrl: updatedUser?.avatarUrl ?? "",
       businessName: updatedUser?.businessName ?? "",
       whatsappPhone: updatedUser?.whatsappPhone ?? "",
+      storeCode,
+      storeWaLink,
     });
   } catch (error) {
     if (

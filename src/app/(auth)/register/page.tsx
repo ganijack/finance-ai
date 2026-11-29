@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { BrandLogo } from "@/components/shared/brand-logo";
@@ -36,6 +37,8 @@ export default function RegisterPage() {
   const [currency, setCurrency] = useState("IDR");
   const [currencySearch, setCurrencySearch] = useState("");
   const [currencyOpen, setCurrencyOpen] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [termsError, setTermsError] = useState(false);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
   const supabase = createClient();
@@ -82,6 +85,13 @@ export default function RegisterPage() {
       return;
     }
 
+    if (!acceptedTerms) {
+      setTermsError(true);
+      toast.error("Please agree to the Terms of Service to create an account.");
+      return;
+    }
+
+    setTermsError(false);
     setLoading(true);
 
     try {
@@ -324,6 +334,54 @@ export default function RegisterPage() {
                 </div>
               </PopoverContent>
             </Popover>
+          </div>
+
+          {/* Terms of Service agreement */}
+          <div className="space-y-1.5 pt-1">
+            <div className="flex items-start gap-2.5">
+              <Checkbox
+                id="terms"
+                checked={acceptedTerms}
+                onCheckedChange={(checked) => {
+                  const isChecked = checked === true;
+                  setAcceptedTerms(isChecked);
+                  if (isChecked) setTermsError(false);
+                }}
+                aria-invalid={termsError}
+                className="mt-0.5"
+              />
+              <Label
+                htmlFor="terms"
+                className="text-sm font-normal leading-snug text-muted-foreground cursor-pointer"
+              >
+                I agree to the{" "}
+                <a
+                  href="/terms-of-service"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="font-medium text-primary underline underline-offset-4 hover:text-primary/80"
+                >
+                  Terms of Service
+                </a>{" "}
+                and{" "}
+                <a
+                  href="/privacy-policy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="font-medium text-primary underline underline-offset-4 hover:text-primary/80"
+                >
+                  Privacy Policy
+                </a>
+                .
+              </Label>
+            </div>
+            {termsError && (
+              <p className="text-xs text-destructive pl-6">
+                You must accept the Terms of Service to continue.
+              </p>
+            )}
           </div>
         </CardContent>
         <CardFooter className="flex flex-col gap-4">

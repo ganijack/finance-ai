@@ -14,6 +14,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Badge } from "@/components/ui/badge";
+import { StoreQrCode } from "@/components/wa-commerce/store-qr-code";
+import {
+  buildWhatsAppStoreLink,
+  slugifyStoreName,
+} from "@/lib/store-code";
 import {
   ArrowLeft,
   BellRing,
@@ -21,6 +27,7 @@ import {
   Loader2,
   Percent,
   Phone,
+  QrCode,
   Save,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -40,6 +47,7 @@ export default function EditBusinessPage() {
 
   const [businessName, setBusinessName] = useState("");
   const [whatsappPhone, setWhatsappPhone] = useState("");
+  const [savedStoreCode, setSavedStoreCode] = useState("");
   const [qrisMdrPercent, setQrisMdrPercent] = useState("0.7");
   const [ewalletMdrPercent, setEwalletMdrPercent] = useState("2");
   const [vaFlatFee, setVaFlatFee] = useState("4000");
@@ -59,6 +67,7 @@ export default function EditBusinessPage() {
 
         setBusinessName(data.businessName || "");
         setWhatsappPhone(data.whatsappPhone || "");
+        setSavedStoreCode(data.storeCode || "");
         setQrisMdrPercent(
           String(Number(((data.qrisMdrRate ?? 0.007) * 100).toFixed(4)))
         );
@@ -132,6 +141,7 @@ export default function EditBusinessPage() {
 
       setBusinessName(payload.businessName || "");
       setWhatsappPhone(payload.whatsappPhone || "");
+      setSavedStoreCode(payload.storeCode || "");
       setQrisMdrPercent(
         String(Number(((payload.qrisMdrRate ?? 0.007) * 100).toFixed(4)))
       );
@@ -159,6 +169,12 @@ export default function EditBusinessPage() {
   };
 
   const normalizedPhonePreview = previewNormalizedPhone(whatsappPhone);
+  const draftBusinessSlug = slugifyStoreName(businessName.trim());
+  const previewStoreCode =
+    draftBusinessSlug.length >= 2 ? draftBusinessSlug : savedStoreCode;
+  const previewStoreWaLink = previewStoreCode
+    ? buildWhatsAppStoreLink(previewStoreCode)
+    : "";
 
   return (
     <div className="flex flex-col">
@@ -177,7 +193,7 @@ export default function EditBusinessPage() {
           </Button>
         </div>
 
-        {/* UMKM Business Profile, MDR Rates, COGS Alert & Weekly WhatsApp Advisor */}
+        {/* UMKM Business Profile, Auto QR Preview, MDR Rates, COGS Alert & Weekly WhatsApp Advisor */}
         <Card className="border-border/60 rounded-2xl shadow-xs">
           <CardHeader>
             <div className="flex items-center gap-3.5">
@@ -263,6 +279,46 @@ export default function EditBusinessPage() {
                     </p>
                   </div>
                 </div>
+
+                {/* Live Auto-Generated Store QR Preview */}
+                {previewStoreWaLink && (
+                  <div className="pt-4 border-t border-border/60 space-y-3">
+                    <div className="flex items-center gap-2">
+                      <QrCode className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                      <h3 className="text-base sm:text-lg font-semibold">
+                        Pratinjau QR Toko Otomatis
+                      </h3>
+                    </div>
+                    <div className="flex flex-col sm:flex-row items-center gap-5 rounded-xl border border-border/60 bg-muted/25 p-4">
+                      <StoreQrCode
+                        url={previewStoreWaLink}
+                        storeCode={previewStoreCode}
+                        businessName={businessName.trim() || undefined}
+                        compact
+                      />
+                      <div className="space-y-1.5 min-w-0 text-center sm:text-left">
+                        <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                          <span className="text-base font-semibold text-foreground">
+                            QR dibuat otomatis dari Link Toko Anda
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className="font-mono text-xs bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20"
+                          >
+                            TOKO {previewStoreCode}
+                          </Badge>
+                        </div>
+                        <p className="text-sm text-muted-foreground">
+                          Setiap toko mendapatkan kode QR berbeda secara
+                          otomatis tanpa perlu mengunggah gambar manual.
+                        </p>
+                        <p className="text-xs font-mono text-foreground/80 break-all">
+                          {previewStoreWaLink}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* MDR Configuration */}
                 <div className="pt-4 border-t border-border/60 space-y-4">
