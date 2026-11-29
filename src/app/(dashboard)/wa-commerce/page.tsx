@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import {
   Card,
   CardContent,
@@ -39,7 +40,6 @@ import { toast } from "sonner";
 import {
   Package,
   ShoppingCart,
-  DollarSign,
   TrendingUp,
   Plus,
   Pencil,
@@ -51,6 +51,9 @@ import {
   Phone,
   ExternalLink,
   MessageSquare,
+  Percent,
+  Wallet,
+  FileSpreadsheet,
 } from "lucide-react";
 
 type Product = {
@@ -77,6 +80,10 @@ type Order = {
   totalAmount: number;
   status: string;
   paymentLink: string | null;
+  paymentType: string | null;
+  mdrFee: number;
+  netAmount: number | null;
+  paidAt: string | null;
   createdAt: string;
   items: OrderItem[];
 };
@@ -86,6 +93,7 @@ function formatCurrency(amount: number) {
     style: "currency",
     currency: "IDR",
     minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
   }).format(amount);
 }
 
@@ -99,38 +107,107 @@ function formatDate(dateStr: string) {
   });
 }
 
-function StatusBadge({ status }: { status: string }) {
-  const variants: Record<string, string> = {
-    PAID: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/25",
-    PENDING: "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/25",
-    CANCELED: "bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/25",
+function formatPaymentType(paymentType: string | null | undefined): string {
+  if (!paymentType) return "Transfer / Online";
+  const key = paymentType.toLowerCase();
+  const labels: Record<string, string> = {
+    qris: "QRIS",
+    gopay: "GoPay",
+    shopeepay: "ShopeePay",
+    dana: "DANA",
+    ovo: "OVO",
+    bank_transfer: "Virtual Account",
+    echannel: "Mandiri VA",
+    permata: "Permata VA",
+    cstore: "Gerai Retail",
+    credit_card: "Kartu Kredit",
   };
+  return labels[key] || paymentType.replace(/_/g, " ").toUpperCase();
+}
+
+function getOrderNetAmount(order: Order): number {
+  if (typeof order.netAmount === "number" && Number.isFinite(order.netAmount)) {
+    return order.netAmount;
+  }
+  return Math.max(0, order.totalAmount - (order.mdrFee || 0));
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const styles: Record<string, { badge: string; dot: string; label: string }> = {
+    PAID: {
+      badge:
+        "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/25",
+      dot: "bg-emerald-500",
+      label: "Lunas",
+    },
+    PENDING: {
+      badge:
+        "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/25",
+      dot: "bg-amber-500",
+      label: "Menunggu",
+    },
+    CANCELED: {
+      badge:
+        "bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/25",
+      dot: "bg-rose-500",
+      label: "Batal",
+    },
+  };
+  const current = styles[status] || {
+    badge: "bg-muted text-muted-foreground border-border",
+    dot: "bg-muted-foreground",
+    label: status,
+  };
+
   return (
-    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${variants[status] || "bg-muted text-muted-foreground"}`}>
-      {status === "PAID" ? "✅ Lunas" : status === "PENDING" ? "⏳ Menunggu" : "❌ Batal"}
+    <span
+      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${current.badge}`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${current.dot}`} />
+      {current.label}
     </span>
   );
 }
 
 // ========== STAT CARD ==========
-function StatCard({ icon: Icon, label, value, subtitle, color }: {
-  icon: any;
+function StatCard({
+  icon: Icon,
+  label,
+  value,
+  subtitle,
+  color,
+  valueClassName,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
   label: string;
   value: string;
   subtitle?: string;
   color: string;
+  valueClassName?: string;
 }) {
   return (
-    <Card className="shadow-sm border-border/40">
-      <CardContent className="p-5">
-        <div className="flex items-center gap-4">
-          <div className={`p-3 rounded-xl ${color}`}>
+    <Card className="shadow-xs border-border/60 rounded-2xl">
+      <CardContent className="p-4 sm:p-5">
+        <div className="flex items-start gap-3.5">
+          <div className={`p-2.5 rounded-xl shrink-0 ${color}`}>
             <Icon className="h-5 w-5" />
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-sm text-muted-foreground font-medium">{label}</p>
-            <p className="text-2xl font-bold tracking-tight">{value}</p>
-            {subtitle && <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>}
+            <p className="text-xs sm:text-sm text-muted-foreground font-medium truncate">
+              {label}
+            </p>
+            <p
+              className={`text-xl sm:text-2xl font-bold tracking-tight tabular-nums mt-0.5 truncate ${
+                valueClassName || "text-foreground"
+              }`}
+            >
+              {value}
+            </p>
+            {subtitle && (
+              <p className="text-xs text-muted-foreground mt-0.5 truncate tabular-nums">
+                {subtitle}
+              </p>
+            )}
           </div>
         </div>
       </CardContent>
@@ -139,11 +216,20 @@ function StatCard({ icon: Icon, label, value, subtitle, color }: {
 }
 
 // ========== PRODUCT DIALOG ==========
-function ProductDialog({ open, onOpenChange, product, onSubmit }: {
+function ProductDialog({
+  open,
+  onOpenChange,
+  product,
+  onSubmit,
+}: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   product: Product | null;
-  onSubmit: (data: { name: string; description: string; price: string }) => Promise<void>;
+  onSubmit: (data: {
+    name: string;
+    description: string;
+    price: string;
+  }) => Promise<void>;
 }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -182,28 +268,60 @@ function ProductDialog({ open, onOpenChange, product, onSubmit }: {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{product ? "Edit Produk" : "Tambah Produk Baru"}</DialogTitle>
+          <DialogTitle>
+            {product ? "Edit Produk" : "Tambah Produk Baru"}
+          </DialogTitle>
           <DialogDescription>
-            {product ? "Ubah detail produk yang akan ditampilkan di WhatsApp." : "Produk ini akan muncul di menu WhatsApp bot."}
+            {product
+              ? "Ubah detail produk yang akan ditampilkan di WhatsApp."
+              : "Produk ini akan muncul di menu WhatsApp bot."}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4 py-2">
           <div>
-            <label className="text-sm font-medium mb-1.5 block">Nama Produk</label>
-            <Input placeholder="Kopi Susu Gula Aren" value={name} onChange={(e) => setName(e.target.value)} />
+            <label className="text-sm font-medium mb-1.5 block">
+              Nama Produk
+            </label>
+            <Input
+              placeholder="Kopi Susu Gula Aren"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="text-base md:text-sm"
+            />
           </div>
           <div>
-            <label className="text-sm font-medium mb-1.5 block">Deskripsi (opsional)</label>
-            <Input placeholder="Kopi susu dengan gula aren asli" value={description} onChange={(e) => setDescription(e.target.value)} />
+            <label className="text-sm font-medium mb-1.5 block">
+              Deskripsi (opsional)
+            </label>
+            <Input
+              placeholder="Kopi susu dengan gula aren asli"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="text-base md:text-sm"
+            />
           </div>
           <div>
-            <label className="text-sm font-medium mb-1.5 block">Harga (Rp)</label>
-            <Input type="number" placeholder="25000" value={price} onChange={(e) => setPrice(e.target.value)} />
+            <label className="text-sm font-medium mb-1.5 block">
+              Harga (Rp)
+            </label>
+            <Input
+              type="number"
+              placeholder="25000"
+              value={price}
+              onChange={(e) => setPrice(e.target.value)}
+              className="text-base md:text-sm tabular-nums"
+            />
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Batal</Button>
-          <Button onClick={handleSubmit} disabled={submitting}>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Batal
+          </Button>
+          <Button
+            onClick={handleSubmit}
+            disabled={submitting}
+            className="bg-blue-600 hover:bg-blue-700 text-white"
+          >
             {submitting ? "Menyimpan..." : product ? "Simpan" : "Tambah"}
           </Button>
         </DialogFooter>
@@ -220,13 +338,21 @@ export default function WACommercePage() {
   const [productDialogOpen, setProductDialogOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
-  // Orders
+  // Orders (paginated)
   const [orders, setOrders] = useState<Order[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [orderStatus, setOrderStatus] = useState("all");
   const [orderPage, setOrderPage] = useState(1);
   const [orderTotalPages, setOrderTotalPages] = useState(1);
   const [orderTotal, setOrderTotal] = useState(0);
+
+  // Full PAID orders summary for accurate Gross vs MDR vs Net Payout cards
+  const [paidSummary, setPaidSummary] = useState({
+    grossSales: 0,
+    totalMdr: 0,
+    netPayout: 0,
+    paidCount: 0,
+  });
 
   // Tab
   const [activeTab, setActiveTab] = useState<"orders" | "products">("orders");
@@ -244,6 +370,40 @@ export default function WACommercePage() {
       toast.error("Gagal memuat produk");
     } finally {
       setProductsLoading(false);
+    }
+  }, []);
+
+  // ===== FETCH PAID RECONCILIATION SUMMARY =====
+  const fetchPaidSummary = useCallback(async () => {
+    try {
+      const res = await fetch("/api/orders?status=PAID&page=1&limit=1000");
+      if (res.ok) {
+        const data = await res.json();
+        const paidOrdersList: Order[] = data.orders || [];
+        let grossSales = 0;
+        let totalMdr = 0;
+        let netPayout = 0;
+
+        for (const order of paidOrdersList) {
+          const gross = Number.isFinite(order.totalAmount)
+            ? order.totalAmount
+            : 0;
+          const mdr = Number.isFinite(order.mdrFee) ? order.mdrFee : 0;
+          const net = getOrderNetAmount(order);
+          grossSales += gross;
+          totalMdr += mdr;
+          netPayout += net;
+        }
+
+        setPaidSummary({
+          grossSales,
+          totalMdr,
+          netPayout,
+          paidCount: data.total ?? paidOrdersList.length,
+        });
+      }
+    } catch {
+      // keep existing summary on network error
     }
   }, []);
 
@@ -269,12 +429,23 @@ export default function WACommercePage() {
     }
   }, [orderStatus, orderPage]);
 
-  useEffect(() => { fetchProducts(); }, [fetchProducts]);
-  useEffect(() => { fetchOrders(); }, [fetchOrders]);
-  useEffect(() => { setOrderPage(1); }, [orderStatus]);
+  useEffect(() => {
+    fetchProducts();
+    fetchPaidSummary();
+  }, [fetchProducts, fetchPaidSummary]);
+  useEffect(() => {
+    fetchOrders();
+  }, [fetchOrders]);
+  useEffect(() => {
+    setOrderPage(1);
+  }, [orderStatus]);
 
   // ===== PRODUCT ACTIONS =====
-  const handleCreateProduct = async (data: { name: string; description: string; price: string }) => {
+  const handleCreateProduct = async (data: {
+    name: string;
+    description: string;
+    price: string;
+  }) => {
     const res = await fetch("/api/products", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -285,7 +456,11 @@ export default function WACommercePage() {
     fetchProducts();
   };
 
-  const handleUpdateProduct = async (data: { name: string; description: string; price: string }) => {
+  const handleUpdateProduct = async (data: {
+    name: string;
+    description: string;
+    price: string;
+  }) => {
     if (!editingProduct) return;
     const res = await fetch(`/api/products/${editingProduct.id}`, {
       method: "PUT",
@@ -305,7 +480,9 @@ export default function WACommercePage() {
       body: JSON.stringify({ active: !product.active }),
     });
     if (res.ok) {
-      toast.success(product.active ? "Produk dinonaktifkan" : "Produk diaktifkan");
+      toast.success(
+        product.active ? "Produk dinonaktifkan" : "Produk diaktifkan"
+      );
       fetchProducts();
     }
   };
@@ -320,9 +497,11 @@ export default function WACommercePage() {
   };
 
   // ===== STATS =====
-  const totalRevenue = orders.reduce((sum, o) => o.status === "PAID" ? sum + o.totalAmount : sum, 0);
-  const paidOrders = orders.filter(o => o.status === "PAID").length;
-  const activeProducts = products.filter(p => p.active).length;
+  const activeProducts = products.filter((p) => p.active).length;
+  const effectiveMdrRate =
+    paidSummary.grossSales > 0
+      ? ((paidSummary.totalMdr / paidSummary.grossSales) * 100).toFixed(2)
+      : "0.00";
 
   return (
     <div className="flex flex-col">
@@ -330,55 +509,64 @@ export default function WACommercePage() {
         {/* Header */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold flex items-center gap-2">
-              <MessageSquare className="h-6 w-6 text-emerald-500" />
-              WA Commerce
+            <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
+              <MessageSquare className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
+              WA Commerce &amp; Rekonsiliasi MDR
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
-              Kelola produk dan pantau pesanan dari WhatsApp bot
+              Kelola katalog WhatsApp, pantau pesanan, dan cocokkan Gross Sales terhadap potongan MDR serta Net Bank Payout.
             </p>
           </div>
+          <Button variant="outline" size="sm" asChild className="h-9 gap-2 shrink-0">
+            <Link href="/reports">
+              <FileSpreadsheet className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+              <span>Buka Laporan Laba Rugi</span>
+            </Link>
+          </Button>
         </div>
 
-        {/* Stat Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard
-            icon={Package}
-            label="Produk Aktif"
-            value={activeProducts.toString()}
-            subtitle={`dari ${products.length} total`}
-            color="bg-blue-500/15 text-blue-600 dark:text-blue-400"
-          />
-          <StatCard
-            icon={ShoppingCart}
-            label="Total Pesanan"
-            value={orderTotal.toString()}
-            subtitle="semua status"
-            color="bg-purple-500/15 text-purple-600 dark:text-purple-400"
-          />
-          <StatCard
-            icon={DollarSign}
-            label="Pesanan Lunas"
-            value={paidOrders.toString()}
-            subtitle="sudah dibayar"
-            color="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-          />
+        {/* Stat Cards: Gross Sales vs Total Potongan MDR vs Net Bank Payout */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           <StatCard
             icon={TrendingUp}
-            label="Pendapatan"
-            value={formatCurrency(totalRevenue)}
-            subtitle="dari pesanan lunas"
+            label="Gross Sales (Lunas)"
+            value={formatCurrency(paidSummary.grossSales)}
+            subtitle={`${paidSummary.paidCount} pesanan lunas`}
+            color="bg-blue-600/10 text-blue-600 dark:text-blue-400"
+          />
+          <StatCard
+            icon={Percent}
+            label="Total Potongan MDR"
+            value={formatCurrency(paidSummary.totalMdr)}
+            subtitle={`Rata-rata ${effectiveMdrRate}% dari gross`}
+            color="bg-rose-500/15 text-rose-600 dark:text-rose-400"
+            valueClassName="text-rose-600 dark:text-rose-400"
+          />
+          <StatCard
+            icon={Wallet}
+            label="Net Bank Payout"
+            value={formatCurrency(paidSummary.netPayout)}
+            subtitle="Dana bersih masuk rekening"
+            color="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+            valueClassName="text-emerald-600 dark:text-emerald-400"
+          />
+          <StatCard
+            icon={Package}
+            label="Katalog & Pesanan"
+            value={`${activeProducts} Produk`}
+            subtitle={`${orderTotal} total pesanan tercatat`}
             color="bg-amber-500/15 text-amber-600 dark:text-amber-400"
           />
         </div>
 
         {/* Tab Switcher */}
-        <div className="flex gap-1 p-1 bg-muted/50 rounded-xl w-fit">
+        <div className="flex gap-1 p-1 bg-muted/60 rounded-xl w-full sm:w-fit">
           <button
+            type="button"
             onClick={() => setActiveTab("orders")}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+            className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-sm font-medium transition-all active:scale-[0.97] min-h-9 ${
               activeTab === "orders"
-                ? "bg-background shadow-sm text-foreground"
+                ? "bg-background shadow-xs text-foreground border border-border/60"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -386,10 +574,11 @@ export default function WACommercePage() {
             Pesanan ({orderTotal})
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab("products")}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+            className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-sm font-medium transition-all active:scale-[0.97] min-h-9 ${
               activeTab === "products"
-                ? "bg-background shadow-sm text-foreground"
+                ? "bg-background shadow-xs text-foreground border border-border/60"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -400,22 +589,24 @@ export default function WACommercePage() {
 
         {/* =================== ORDERS TAB =================== */}
         {activeTab === "orders" && (
-          <Card className="shadow-sm border-border/40">
+          <Card className="shadow-xs border-border/60 rounded-2xl">
             <CardHeader className="pb-3">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div>
                   <CardTitle className="text-lg">Daftar Pesanan</CardTitle>
-                  <CardDescription>Pesanan masuk dari pelanggan WhatsApp</CardDescription>
+                  <CardDescription>
+                    Pesanan WhatsApp lengkap dengan rincian metode bayar, potongan MDR, dan Net Bank Payout untuk transaksi lunas
+                  </CardDescription>
                 </div>
                 <Select value={orderStatus} onValueChange={setOrderStatus}>
-                  <SelectTrigger className="w-[160px]">
+                  <SelectTrigger className="w-full sm:w-[170px] h-9">
                     <SelectValue placeholder="Filter status" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">Semua Status</SelectItem>
-                    <SelectItem value="PAID">✅ Lunas</SelectItem>
-                    <SelectItem value="PENDING">⏳ Menunggu</SelectItem>
-                    <SelectItem value="CANCELED">❌ Batal</SelectItem>
+                    <SelectItem value="PAID">Lunas</SelectItem>
+                    <SelectItem value="PENDING">Menunggu</SelectItem>
+                    <SelectItem value="CANCELED">Batal</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -424,120 +615,214 @@ export default function WACommercePage() {
               {ordersLoading ? (
                 <div className="space-y-3">
                   {[...Array(5)].map((_, i) => (
-                    <Skeleton key={i} className="h-14 w-full rounded-lg" />
+                    <Skeleton key={i} className="h-14 w-full rounded-xl" />
                   ))}
                 </div>
               ) : orders.length === 0 ? (
                 <div className="text-center py-12 text-muted-foreground">
                   <ShoppingCart className="h-12 w-12 mx-auto mb-3 opacity-30" />
                   <p className="font-medium">Belum ada pesanan</p>
-                  <p className="text-sm mt-1">Pesanan akan muncul di sini saat pelanggan memesan via WhatsApp</p>
+                  <p className="text-sm mt-1">
+                    Pesanan akan muncul di sini saat pelanggan memesan via WhatsApp
+                  </p>
                 </div>
               ) : (
                 <>
                   {/* Mobile Card View for Orders */}
-                  <div className="md:hidden divide-y divide-border/60 rounded-lg border border-border/60">
-                    {orders.map((order) => (
-                      <div key={order.id} className="p-3.5 space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-xs text-muted-foreground">
-                            #{order.id.slice(-8)}
-                          </span>
-                          <StatusBadge status={order.status} />
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 text-sm">
-                            <Phone className="h-3.5 w-3.5 text-muted-foreground" />
-                            <span>+{order.customerPhone}</span>
+                  <div className="md:hidden divide-y divide-border/60 rounded-xl border border-border/60">
+                    {orders.map((order) => {
+                      const isPaid = order.status === "PAID";
+                      const netAmount = getOrderNetAmount(order);
+                      return (
+                        <div key={order.id} className="p-3.5 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs text-muted-foreground">
+                              #{order.id.slice(-8)}
+                            </span>
+                            <StatusBadge status={order.status} />
                           </div>
-                          <span className="text-sm font-semibold tabular-nums">
-                            {formatCurrency(order.totalAmount)}
-                          </span>
-                        </div>
-                        <div className="space-y-0.5 text-xs text-muted-foreground">
-                          {order.items.map((item) => (
-                            <div key={item.id}>
-                              {item.product.name} x{item.quantity}
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-sm min-w-0">
+                              <Phone className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                              <span className="truncate tabular-nums">
+                                +{order.customerPhone}
+                              </span>
                             </div>
-                          ))}
-                        </div>
-                        <div className="flex items-center justify-between text-xs text-muted-foreground pt-1">
-                          <span>{formatDate(order.createdAt)}</span>
-                          {order.paymentLink && (
-                            <a
-                              href={order.paymentLink}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-blue-500 hover:text-blue-400 transition-colors"
-                              aria-label="Open payment link"
-                            >
-                              <span>Link Pembayaran</span>
-                              <ExternalLink className="h-3.5 w-3.5" />
-                            </a>
+                            <span className="text-sm font-semibold tabular-nums shrink-0">
+                              {formatCurrency(order.totalAmount)}
+                            </span>
+                          </div>
+                          <div className="space-y-0.5 text-xs text-muted-foreground">
+                            {order.items.map((item) => (
+                              <div key={item.id}>
+                                {item.product.name} x{item.quantity}
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* MDR & Net Bank Payout Breakdown for PAID Orders */}
+                          {isPaid && (
+                            <div className="rounded-lg bg-muted/40 border border-border/60 p-2.5 space-y-1.5 text-xs">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-muted-foreground">
+                                  Metode Bayar
+                                </span>
+                                <Badge variant="secondary" className="text-[11px] font-medium">
+                                  {formatPaymentType(order.paymentType)}
+                                </Badge>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 tabular-nums">
+                                <span className="text-muted-foreground">
+                                  Potongan MDR
+                                </span>
+                                <span className="font-medium text-rose-600 dark:text-rose-400">
+                                  -{formatCurrency(order.mdrFee || 0)}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/50 tabular-nums">
+                                <span className="font-medium text-foreground">
+                                  Net Bank Payout
+                                </span>
+                                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                                  {formatCurrency(netAmount)}
+                                </span>
+                              </div>
+                            </div>
                           )}
+
+                          <div className="flex items-center justify-between text-xs text-muted-foreground pt-1">
+                            <span>{formatDate(order.createdAt)}</span>
+                            {order.paymentLink && (
+                              <a
+                                href={order.paymentLink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline transition-colors"
+                                aria-label="Buka link pembayaran"
+                              >
+                                <span>Link Pembayaran</span>
+                                <ExternalLink className="h-3.5 w-3.5" />
+                              </a>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   {/* Desktop Table View for Orders */}
-                  <div className="hidden md:block rounded-lg border border-border/40 overflow-hidden">
+                  <div className="hidden md:block rounded-xl border border-border/60 overflow-x-auto">
                     <Table>
                       <TableHeader>
                         <TableRow className="bg-muted/30">
                           <TableHead className="font-semibold">Pesanan</TableHead>
                           <TableHead className="font-semibold">Pelanggan</TableHead>
                           <TableHead className="font-semibold">Produk</TableHead>
-                          <TableHead className="font-semibold text-right">Total</TableHead>
+                          <TableHead className="font-semibold">Metode</TableHead>
+                          <TableHead className="font-semibold text-right">
+                            Gross
+                          </TableHead>
+                          <TableHead className="font-semibold text-right">
+                            MDR
+                          </TableHead>
+                          <TableHead className="font-semibold text-right">
+                            Net Payout
+                          </TableHead>
                           <TableHead className="font-semibold">Status</TableHead>
                           <TableHead className="font-semibold">Waktu</TableHead>
                           <TableHead className="font-semibold"></TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {orders.map((order) => (
-                          <TableRow key={order.id} className="hover:bg-muted/20 transition-colors">
-                            <TableCell className="font-mono text-xs">
-                              #{order.id.slice(-8)}
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex items-center gap-1.5">
-                                <Phone className="h-3.5 w-3.5 text-muted-foreground" />
-                                <span className="text-sm">+{order.customerPhone}</span>
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <div className="space-y-0.5">
-                                {order.items.map((item) => (
-                                  <div key={item.id} className="text-sm">
-                                    {item.product.name} x{item.quantity}
-                                  </div>
-                                ))}
-                              </div>
-                            </TableCell>
-                            <TableCell className="text-right font-semibold">
-                              {formatCurrency(order.totalAmount)}
-                            </TableCell>
-                            <TableCell>
-                              <StatusBadge status={order.status} />
-                            </TableCell>
-                            <TableCell className="text-sm text-muted-foreground">
-                              {formatDate(order.createdAt)}
-                            </TableCell>
-                            <TableCell>
-                              {order.paymentLink && (
-                                <a
-                                  href={order.paymentLink}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="text-blue-500 hover:text-blue-400 transition-colors"
-                                >
-                                  <ExternalLink className="h-4 w-4" />
-                                </a>
-                              )}
-                            </TableCell>
-                          </TableRow>
-                        ))}
+                        {orders.map((order) => {
+                          const isPaid = order.status === "PAID";
+                          const netAmount = getOrderNetAmount(order);
+                          return (
+                            <TableRow
+                              key={order.id}
+                              className="hover:bg-muted/20 transition-colors"
+                            >
+                              <TableCell className="font-mono text-xs whitespace-nowrap">
+                                #{order.id.slice(-8)}
+                              </TableCell>
+                              <TableCell>
+                                <div className="flex items-center gap-1.5 whitespace-nowrap">
+                                  <Phone className="h-3.5 w-3.5 text-muted-foreground" />
+                                  <span className="text-sm tabular-nums">
+                                    +{order.customerPhone}
+                                  </span>
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <div className="space-y-0.5">
+                                  {order.items.map((item) => (
+                                    <div key={item.id} className="text-sm">
+                                      {item.product.name} x{item.quantity}
+                                    </div>
+                                  ))}
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                {isPaid ? (
+                                  <Badge
+                                    variant="secondary"
+                                    className="text-xs font-medium whitespace-nowrap"
+                                  >
+                                    {formatPaymentType(order.paymentType)}
+                                  </Badge>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">
+                                    -
+                                  </span>
+                                )}
+                              </TableCell>
+                              <TableCell className="text-right font-medium tabular-nums whitespace-nowrap">
+                                {formatCurrency(order.totalAmount)}
+                              </TableCell>
+                              <TableCell className="text-right tabular-nums whitespace-nowrap">
+                                {isPaid ? (
+                                  <span className="text-rose-600 dark:text-rose-400 font-medium">
+                                    -{formatCurrency(order.mdrFee || 0)}
+                                  </span>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">
+                                    -
+                                  </span>
+                                )}
+                              </TableCell>
+                              <TableCell className="text-right tabular-nums whitespace-nowrap">
+                                {isPaid ? (
+                                  <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                                    {formatCurrency(netAmount)}
+                                  </span>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">
+                                    -
+                                  </span>
+                                )}
+                              </TableCell>
+                              <TableCell>
+                                <StatusBadge status={order.status} />
+                              </TableCell>
+                              <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                                {formatDate(order.createdAt)}
+                              </TableCell>
+                              <TableCell>
+                                {order.paymentLink && (
+                                  <a
+                                    href={order.paymentLink}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-blue-600 dark:text-blue-400 hover:bg-blue-600/10 transition-colors"
+                                    aria-label={`Link pembayaran pesanan ${order.id.slice(-8)}`}
+                                  >
+                                    <ExternalLink className="h-4 w-4" />
+                                  </a>
+                                )}
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
                       </TableBody>
                     </Table>
                   </div>
@@ -547,20 +832,26 @@ export default function WACommercePage() {
                     <div className="flex items-center justify-center gap-2 pt-4">
                       <Button
                         variant="outline"
-                        size="sm"
+                        size="icon"
+                        className="h-9 w-9"
                         onClick={() => setOrderPage((p) => Math.max(1, p - 1))}
                         disabled={orderPage <= 1}
+                        aria-label="Halaman sebelumnya"
                       >
                         <ChevronLeft className="h-4 w-4" />
                       </Button>
-                      <span className="text-sm text-muted-foreground px-4">
+                      <span className="text-sm text-muted-foreground px-4 tabular-nums">
                         Hal {orderPage} dari {orderTotalPages}
                       </span>
                       <Button
                         variant="outline"
-                        size="sm"
-                        onClick={() => setOrderPage((p) => Math.min(orderTotalPages, p + 1))}
+                        size="icon"
+                        className="h-9 w-9"
+                        onClick={() =>
+                          setOrderPage((p) => Math.min(orderTotalPages, p + 1))
+                        }
                         disabled={orderPage >= orderTotalPages}
+                        aria-label="Halaman berikutnya"
                       >
                         <ChevronRight className="h-4 w-4" />
                       </Button>
@@ -574,14 +865,17 @@ export default function WACommercePage() {
 
         {/* =================== PRODUCTS TAB =================== */}
         {activeTab === "products" && (
-          <Card className="shadow-sm border-border/40">
+          <Card className="shadow-xs border-border/60 rounded-2xl">
             <CardHeader className="pb-3">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div>
                   <CardTitle className="text-lg">Daftar Produk</CardTitle>
-                  <CardDescription>Produk yang ditampilkan di menu WhatsApp bot</CardDescription>
+                  <CardDescription>
+                    Produk yang ditampilkan di menu WhatsApp bot
+                  </CardDescription>
                 </div>
                 <Button
+                  className="bg-blue-600 hover:bg-blue-700 text-white h-9"
                   onClick={() => {
                     setEditingProduct(null);
                     setProductDialogOpen(true);
@@ -596,24 +890,28 @@ export default function WACommercePage() {
               {productsLoading ? (
                 <div className="space-y-3">
                   {[...Array(3)].map((_, i) => (
-                    <Skeleton key={i} className="h-14 w-full rounded-lg" />
+                    <Skeleton key={i} className="h-14 w-full rounded-xl" />
                   ))}
                 </div>
               ) : products.length === 0 ? (
                 <div className="text-center py-12 text-muted-foreground">
                   <Package className="h-12 w-12 mx-auto mb-3 opacity-30" />
                   <p className="font-medium">Belum ada produk</p>
-                  <p className="text-sm mt-1">Tambahkan produk agar muncul di menu WhatsApp</p>
+                  <p className="text-sm mt-1">
+                    Tambahkan produk agar muncul di menu WhatsApp
+                  </p>
                 </div>
               ) : (
                 <>
                   {/* Mobile Card View for Products */}
-                  <div className="md:hidden divide-y divide-border/60 rounded-lg border border-border/60">
+                  <div className="md:hidden divide-y divide-border/60 rounded-xl border border-border/60">
                     {products.map((product) => (
                       <div key={product.id} className="p-3.5 space-y-2.5">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="font-medium text-sm truncate">{product.name}</p>
+                            <p className="font-medium text-sm truncate">
+                              {product.name}
+                            </p>
                             <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5">
                               {product.description || "-"}
                             </p>
@@ -634,10 +932,14 @@ export default function WACommercePage() {
                               className="h-9 w-9"
                               onClick={() => handleToggleProduct(product)}
                               title={product.active ? "Nonaktifkan" : "Aktifkan"}
-                              aria-label={product.active ? `Nonaktifkan ${product.name}` : `Aktifkan ${product.name}`}
+                              aria-label={
+                                product.active
+                                  ? `Nonaktifkan ${product.name}`
+                                  : `Aktifkan ${product.name}`
+                              }
                             >
                               {product.active ? (
-                                <ToggleRight className="h-5 w-5 text-emerald-500" />
+                                <ToggleRight className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
                               ) : (
                                 <ToggleLeft className="h-5 w-5 text-muted-foreground" />
                               )}
@@ -659,7 +961,7 @@ export default function WACommercePage() {
                               type="button"
                               variant="ghost"
                               size="icon"
-                              className="h-9 w-9 text-red-500 hover:text-red-600 hover:bg-red-500/10"
+                              className="h-9 w-9 text-rose-600 hover:text-rose-700 hover:bg-rose-500/10"
                               onClick={() => handleDeleteProduct(product.id)}
                               aria-label={`Hapus ${product.name}`}
                             >
@@ -672,22 +974,39 @@ export default function WACommercePage() {
                   </div>
 
                   {/* Desktop Table View for Products */}
-                  <div className="hidden md:block rounded-lg border border-border/40 overflow-hidden">
+                  <div className="hidden md:block rounded-xl border border-border/60 overflow-hidden">
                     <Table>
                       <TableHeader>
                         <TableRow className="bg-muted/30">
-                          <TableHead className="font-semibold">Nama Produk</TableHead>
-                          <TableHead className="font-semibold">Deskripsi</TableHead>
-                          <TableHead className="font-semibold text-right">Harga</TableHead>
-                          <TableHead className="font-semibold text-center">Pesanan</TableHead>
-                          <TableHead className="font-semibold text-center">Status</TableHead>
-                          <TableHead className="font-semibold text-right">Aksi</TableHead>
+                          <TableHead className="font-semibold">
+                            Nama Produk
+                          </TableHead>
+                          <TableHead className="font-semibold">
+                            Deskripsi
+                          </TableHead>
+                          <TableHead className="font-semibold text-right">
+                            Harga
+                          </TableHead>
+                          <TableHead className="font-semibold text-center">
+                            Pesanan
+                          </TableHead>
+                          <TableHead className="font-semibold text-center">
+                            Status
+                          </TableHead>
+                          <TableHead className="font-semibold text-right">
+                            Aksi
+                          </TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
                         {products.map((product) => (
-                          <TableRow key={product.id} className="hover:bg-muted/20 transition-colors">
-                            <TableCell className="font-medium">{product.name}</TableCell>
+                          <TableRow
+                            key={product.id}
+                            className="hover:bg-muted/20 transition-colors"
+                          >
+                            <TableCell className="font-medium">
+                              {product.name}
+                            </TableCell>
                             <TableCell className="text-sm text-muted-foreground max-w-[200px] truncate">
                               {product.description || "-"}
                             </TableCell>
@@ -695,7 +1014,9 @@ export default function WACommercePage() {
                               {formatCurrency(product.price)}
                             </TableCell>
                             <TableCell className="text-center">
-                              <Badge variant="secondary">{product._count.orderItems}</Badge>
+                              <Badge variant="secondary" className="tabular-nums">
+                                {product._count.orderItems}
+                              </Badge>
                             </TableCell>
                             <TableCell className="text-center">
                               <Button
@@ -704,11 +1025,17 @@ export default function WACommercePage() {
                                 size="icon"
                                 className="h-9 w-9"
                                 onClick={() => handleToggleProduct(product)}
-                                title={product.active ? "Nonaktifkan" : "Aktifkan"}
-                                aria-label={product.active ? `Nonaktifkan ${product.name}` : `Aktifkan ${product.name}`}
+                                title={
+                                  product.active ? "Nonaktifkan" : "Aktifkan"
+                                }
+                                aria-label={
+                                  product.active
+                                    ? `Nonaktifkan ${product.name}`
+                                    : `Aktifkan ${product.name}`
+                                }
                               >
                                 {product.active ? (
-                                  <ToggleRight className="h-6 w-6 text-emerald-500" />
+                                  <ToggleRight className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
                                 ) : (
                                   <ToggleLeft className="h-6 w-6 text-muted-foreground" />
                                 )}
@@ -731,7 +1058,7 @@ export default function WACommercePage() {
                                 <Button
                                   variant="ghost"
                                   size="icon"
-                                  className="h-9 w-9 text-red-500 hover:text-red-600 hover:bg-red-500/10"
+                                  className="h-9 w-9 text-rose-600 hover:text-rose-700 hover:bg-rose-500/10"
                                   onClick={() => handleDeleteProduct(product.id)}
                                   aria-label={`Hapus ${product.name}`}
                                 >

@@ -41,6 +41,10 @@ const routeConfig: Record<string, { title: string; description?: string }> = {
     title: "Analytics",
     description: "Deep dive into your financial data",
   },
+  "/reports": {
+    title: "Financial Reports",
+    description: "Bankable UMKM Income Statement, Cash Flow, and Weekly Advisor",
+  },
   "/wa-commerce": {
     title: "WA Commerce",
     description: "Manage products, orders, and WhatsApp catalog",
@@ -71,10 +75,12 @@ export function DashboardHeader({ isAdmin }: { isAdmin?: boolean }) {
   };
 
   return (
-    <Topbar
-      title={config.title}
-      description={config.description}
-      isAdmin={isAdmin}
-    />
+    <div className="print:hidden">
+      <Topbar
+        title={config.title}
+        description={config.description}
+        isAdmin={isAdmin}
+      />
+    </div>
   );
 }
