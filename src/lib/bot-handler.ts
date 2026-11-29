@@ -27,6 +27,10 @@ import {
 } from "./wa-customer-session";
 import { multimodalAIService } from "@/services/ai/multimodal-service";
 import { ledgerAndAdvisorService } from "@/services/ai/weekly-advisor";
+import {
+  answerMerchantFinancialQuestion,
+  isFinancialQuestion,
+} from "@/services/ai/wa-qa";
 import type { ExtractedBookkeepingResult } from "@/types/contracts";
 
 const DRAFT_EXPIRY_MS = 30 * 60 * 1000;
@@ -436,6 +440,7 @@ async function handleMerchantMessage(
           `3. 💬 *Chat Santai* -> misal: _"Beli minyak 2L 36rb, laku kopi 5 gelas 75rb"_`,
           `4. 🧾 *Buat Tagihan QRIS/VA* -> ketik: _tagih 0812xxx 50000 Kopi 2_`,
           `5. 📊 *Laporan 7 Hari* -> ketik: _laporan_ atau _advisor_`,
+          `6. ❓ *Tanya Keuangan* -> misal: _"Berapa pengeluaran saya hari ini?"_`,
         ].join("\n")
       );
     }
@@ -500,14 +505,36 @@ async function handleMerchantMessage(
       }
     }
 
+    // Conversational Financial Q&A (deterministic totals + Gemini response)
+    if (isFinancialQuestion(body)) {
+      try {
+        const answer = await answerMerchantFinancialQuestion({
+          userId: merchant.id,
+          businessName: merchant.businessName || merchant.name,
+          question: body,
+          timezone: merchant.settings?.timezone,
+        });
+        return sendWhatsAppMessage(from, answer);
+      } catch (error) {
+        console.error("Financial Q&A failed:", error);
+        return sendWhatsAppMessage(
+          from,
+          "Maaf, gagal mengambil ringkasan keuangan saat ini. Ketik *laporan* untuk ringkasan 7 hari."
+        );
+      }
+    }
+
     // Casual chat bookkeeping -> Gemini extraction -> HITL Preview
     try {
       const extracted = await multimodalAIService.parseCasualChat(body);
       if (extracted.items.length === 0) {
-        return sendWhatsAppMessage(
-          from,
-          "Saya belum mendeteksi transaksi di pesan tersebut. Ketik *bantuan* untuk melihat contoh perintah."
-        );
+        const fallbackAnswer = await answerMerchantFinancialQuestion({
+          userId: merchant.id,
+          businessName: merchant.businessName || merchant.name,
+          question: body,
+          timezone: merchant.settings?.timezone,
+        });
+        return sendWhatsAppMessage(from, fallbackAnswer);
       }
 
       const pending = await prisma.pendingTransaction.create({
