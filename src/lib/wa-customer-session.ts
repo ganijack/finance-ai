@@ -12,6 +12,7 @@ export interface CustomerWaSession {
   merchantId: string;
   storeExpiresAt: string;
   pendingProductId: string | null;
+  pendingQuantity: number | null;
   pendingProductExpiresAt: string | null;
 }
 
@@ -19,18 +20,35 @@ function buildSessionKey(customerPhone: string): string {
   return `wa_session:${customerPhone}`;
 }
 
+function clampQuantity(qty: number): number {
+  if (!Number.isFinite(qty)) return MIN_ORDER_QUANTITY;
+  return Math.max(
+    MIN_ORDER_QUANTITY,
+    Math.min(MAX_ORDER_QUANTITY, Math.trunc(qty))
+  );
+}
+
 function parseSessionPayload(raw: unknown): CustomerWaSession | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, unknown>;
-  if (typeof obj.merchantId !== "string" || typeof obj.storeExpiresAt !== "string") {
+  if (
+    typeof obj.merchantId !== "string" ||
+    typeof obj.storeExpiresAt !== "string"
+  ) {
     return null;
   }
+
+  const rawQty =
+    typeof obj.pendingQuantity === "number" && Number.isFinite(obj.pendingQuantity)
+      ? clampQuantity(obj.pendingQuantity)
+      : null;
 
   return {
     merchantId: obj.merchantId,
     storeExpiresAt: obj.storeExpiresAt,
     pendingProductId:
       typeof obj.pendingProductId === "string" ? obj.pendingProductId : null,
+    pendingQuantity: rawQty,
     pendingProductExpiresAt:
       typeof obj.pendingProductExpiresAt === "string"
         ? obj.pendingProductExpiresAt
@@ -97,6 +115,9 @@ export async function getCustomerWaSession(
     merchantId: session.merchantId,
     storeExpiresAt: session.storeExpiresAt,
     pendingProductId: hasValidPendingProduct ? session.pendingProductId : null,
+    pendingQuantity: hasValidPendingProduct
+      ? session.pendingQuantity ?? MIN_ORDER_QUANTITY
+      : null,
     pendingProductExpiresAt: hasValidPendingProduct
       ? session.pendingProductExpiresAt
       : null,
@@ -115,19 +136,21 @@ export async function setActiveCustomerStore(
     merchantId,
     storeExpiresAt: new Date(now.getTime() + STORE_SESSION_TTL_MS).toISOString(),
     pendingProductId: null,
+    pendingQuantity: null,
     pendingProductExpiresAt: null,
   };
   return saveSession(customerPhone, session, now);
 }
 
 /**
- * Stores the selected product while waiting for the customer to pick or type a quantity.
+ * Stores the selected product and current quantity while adjusting via -/+ buttons or manual integer input.
  * Preserves an existing active 1-hour window for the same store, or creates one if absent/expired.
  */
 export async function setPendingProductForQuantity(
   customerPhone: string,
   merchantId: string,
   productId: string,
+  quantity = MIN_ORDER_QUANTITY,
   now = new Date()
 ): Promise<CustomerWaSession> {
   const existing = await getCustomerWaSession(customerPhone, now);
@@ -140,6 +163,7 @@ export async function setPendingProductForQuantity(
     merchantId,
     storeExpiresAt,
     pendingProductId: productId,
+    pendingQuantity: clampQuantity(quantity),
     pendingProductExpiresAt: new Date(
       now.getTime() + PENDING_PRODUCT_TTL_MS
     ).toISOString(),
@@ -170,6 +194,7 @@ export async function clearPendingProduct(
       merchantId,
       storeExpiresAt,
       pendingProductId: null,
+      pendingQuantity: null,
       pendingProductExpiresAt: null,
     },
     now
