@@ -49,6 +49,10 @@ const routeConfig: Record<string, { title: string; description?: string }> = {
     title: "WA Commerce",
     description: "Manage products, orders, and WhatsApp catalog",
   },
+  "/wa-commerce/edit": {
+    title: "Edit Usaha",
+    description: "Atur profil UMKM, tarif MDR payment gateway, dan penasihat mingguan",
+  },
   "/settings": {
     title: "Settings",
     description: "Manage your account preferences",

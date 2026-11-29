@@ -26,6 +26,8 @@ import {
 } from "@/components/ui/popover";
 
 export default function RegisterPage() {
+  const [fullName, setFullName] = useState("");
+  const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -52,8 +54,28 @@ export default function RegisterPage() {
     c.code.toLowerCase().includes(currencySearch.toLowerCase())
   );
 
+  const cleanedUsernamePreview = username.trim().replace(/^@+/, "");
+  const isUsernameInvalid =
+    cleanedUsernamePreview.length > 0 &&
+    !/^[a-zA-Z0-9._]{3,30}$/.test(cleanedUsernamePreview);
+
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    const cleanedFullName = fullName.trim();
+    const cleanedUsername = username.trim().replace(/^@+/, "");
+
+    if (!cleanedFullName) {
+      toast.error("Full name is required.");
+      return;
+    }
+
+    if (!/^[a-zA-Z0-9._]{3,30}$/.test(cleanedUsername)) {
+      toast.error(
+        "Username must be 3-30 characters and only contain letters, numbers, dots, or underscores."
+      );
+      return;
+    }
 
     if (password !== confirmPassword) {
       toast.error("Passwords do not match.");
@@ -66,6 +88,12 @@ export default function RegisterPage() {
       const { error } = await supabase.auth.signUp({
         email,
         password,
+        options: {
+          data: {
+            full_name: cleanedFullName,
+            username: cleanedUsername,
+          },
+        },
       });
 
       if (error) {
@@ -73,12 +101,16 @@ export default function RegisterPage() {
         return;
       }
 
-      // Save currency preference
+      // Save currency preference and sync profile identity to database
       try {
         await fetch("/api/settings", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ currency }),
+          body: JSON.stringify({
+            currency,
+            fullName: cleanedFullName,
+            username: cleanedUsername,
+          }),
         });
       } catch {
         // Non-critical, settings will default to IDR
@@ -131,6 +163,37 @@ export default function RegisterPage() {
       </CardHeader>
       <form onSubmit={handleRegister}>
         <CardContent className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="fullName">Full Name</Label>
+            <Input
+              id="fullName"
+              type="text"
+              placeholder="John Doe"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              required
+              autoComplete="name"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="username">Username</Label>
+            <Input
+              id="username"
+              type="text"
+              placeholder="johndoe"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              required
+              minLength={3}
+              maxLength={30}
+              autoComplete="username"
+            />
+            {isUsernameInvalid && (
+              <p className="text-xs text-destructive">
+                Use 3-30 characters: letters, numbers, dots, or underscores.
+              </p>
+            )}
+          </div>
           <div className="space-y-2">
             <Label htmlFor="email">Email</Label>
             <Input

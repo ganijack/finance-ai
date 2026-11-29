@@ -64,9 +64,26 @@ export default function EditProfilePage() {
         },
       });
       if (error) throw error;
+
+      // Sync updated identity fields to PostgreSQL User record as well
+      try {
+        await fetch("/api/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fullName: name.trim(),
+            username: username.trim().replace(/^@+/, ""),
+          }),
+        });
+      } catch {
+        // Non-critical if DB sync fails; Supabase metadata is already updated
+      }
+
       toast.success("Profile updated successfully!");
-    } catch (error: any) {
-      toast.error(error?.message || "Failed to update profile");
+    } catch (error: unknown) {
+      toast.error(
+        error instanceof Error ? error.message : "Failed to update profile"
+      );
     } finally {
       setIsSaving(false);
     }
@@ -74,13 +91,13 @@ export default function EditProfilePage() {
 
   return (
     <div className="flex flex-col">
-      <div className="flex-1 p-4 sm:p-6 space-y-6 max-w-2xl">
+      <div className="flex-1 w-full max-w-4xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
         <div className="mb-4">
           <Button
             variant="ghost"
             size="sm"
             asChild
-            className="-ml-3 text-muted-foreground"
+            className="-ml-3 h-10 px-3 text-sm sm:text-base text-muted-foreground"
           >
             <Link href="/settings">
               <ArrowLeft className="mr-2 h-4 w-4" />
@@ -89,10 +106,12 @@ export default function EditProfilePage() {
           </Button>
         </div>
 
-        <Card className="border-border/60 animate-fade-in">
-          <CardHeader>
-            <CardTitle>Personal Information</CardTitle>
-            <CardDescription>
+        <Card className="border-border/60 rounded-2xl shadow-xs animate-fade-in">
+          <CardHeader className="space-y-1.5">
+            <CardTitle className="text-lg sm:text-xl">
+              Personal Information
+            </CardTitle>
+            <CardDescription className="text-sm sm:text-base">
               Update your photo and personal details here.
             </CardDescription>
           </CardHeader>
@@ -100,7 +119,7 @@ export default function EditProfilePage() {
             {loading ? (
               <div className="flex items-center gap-2">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                <span className="text-sm text-muted-foreground">
+                <span className="text-base text-muted-foreground">
                   Loading...
                 </span>
               </div>
@@ -139,8 +158,8 @@ export default function EditProfilePage() {
                     </div>
                   </button>
                   <div>
-                    <h3 className="text-sm font-medium">Profile Photo</h3>
-                    <p className="text-xs text-muted-foreground mb-2">
+                    <h3 className="text-base font-medium">Profile Photo</h3>
+                    <p className="text-sm text-muted-foreground mb-2">
                       JPG, GIF or PNG. Max size of 2MB.
                     </p>
                     <Button
@@ -148,50 +167,63 @@ export default function EditProfilePage() {
                       variant="outline"
                       size="sm"
                       onClick={() => fileInputRef.current?.click()}
+                      className="h-10 px-4 text-sm sm:text-base"
                     >
                       Upload new
                     </Button>
                   </div>
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-5 sm:grid-cols-2">
                   <div className="space-y-2">
-                    <Label htmlFor="name">Full Name</Label>
+                    <Label htmlFor="name" className="text-sm sm:text-base">
+                      Full Name
+                    </Label>
                     <Input
                       id="name"
                       placeholder="John Doe"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
+                      className="h-11 text-base px-3.5"
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="username">Username</Label>
+                    <Label htmlFor="username" className="text-sm sm:text-base">
+                      Username
+                    </Label>
                     <Input
                       id="username"
                       placeholder="johndoe"
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
+                      className="h-11 text-base px-3.5"
                     />
                   </div>
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="email">Email Address</Label>
+                  <Label htmlFor="email" className="text-sm sm:text-base">
+                    Email Address
+                  </Label>
                   <Input
                     id="email"
                     type="email"
                     disabled
                     value={user?.email || ""}
-                    className="bg-muted/50"
+                    className="h-11 text-base px-3.5 bg-muted/50"
                   />
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-sm text-muted-foreground">
                     Email address cannot be changed. Contact support if you need
                     to migrate your account.
                   </p>
                 </div>
 
                 <div className="flex justify-end pt-4 border-t border-border/60">
-                  <Button type="submit" disabled={isSaving}>
+                  <Button
+                    type="submit"
+                    disabled={isSaving}
+                    className="h-11 px-6 text-base"
+                  >
                     {isSaving && (
                       <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                     )}

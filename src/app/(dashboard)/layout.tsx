@@ -21,14 +21,40 @@ export default async function DashboardLayout({
   }
 
   // Sync user to our database so it appears in Prisma Studio
+  const metaFullName =
+    typeof user.user_metadata?.full_name === "string"
+      ? user.user_metadata.full_name.trim() || null
+      : null;
+  const metaUsername =
+    typeof user.user_metadata?.username === "string"
+      ? user.user_metadata.username.trim().replace(/^@+/, "") || null
+      : null;
+
+  let safeUsername: string | null = null;
+  if (metaUsername) {
+    const existingWithUsername = await prisma.user.findUnique({
+      where: { username: metaUsername },
+      select: { id: true },
+    });
+    if (!existingWithUsername || existingWithUsername.id === user.id) {
+      safeUsername = metaUsername;
+    }
+  }
+
   const dbUser = await prisma.user.upsert({
     where: { id: user.id },
-    update: { email: user.email || "" },
-    create: { 
-      id: user.id, 
-      email: user.email || "", 
-      role: "USER" // Default to USER
-    }
+    update: {
+      email: user.email || "",
+      ...(metaFullName ? { name: metaFullName } : {}),
+      ...(safeUsername ? { username: safeUsername } : {}),
+    },
+    create: {
+      id: user.id,
+      email: user.email || "",
+      name: metaFullName,
+      username: safeUsername,
+      role: "USER", // Default to USER
+    },
   });
 
   const isAdmin = dbUser.role === "ADMIN";

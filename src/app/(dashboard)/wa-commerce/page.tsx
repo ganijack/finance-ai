@@ -54,6 +54,7 @@ import {
   Percent,
   Wallet,
   FileSpreadsheet,
+  Building2,
 } from "lucide-react";
 
 type Product = {
@@ -354,8 +355,39 @@ export default function WACommercePage() {
     paidCount: 0,
   });
 
+  // Business Profile summary (loaded from /api/settings)
+  const [businessProfile, setBusinessProfile] = useState({
+    businessName: "",
+    whatsappPhone: "",
+  });
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [profileError, setProfileError] = useState<string | null>(null);
+
   // Tab
   const [activeTab, setActiveTab] = useState<"orders" | "products">("orders");
+
+  // ===== FETCH BUSINESS PROFILE =====
+  const fetchBusinessProfile = useCallback(async () => {
+    setProfileLoading(true);
+    setProfileError(null);
+    try {
+      const res = await fetch("/api/settings");
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Gagal memuat profil usaha.");
+      }
+      setBusinessProfile({
+        businessName: data.businessName || "",
+        whatsappPhone: data.whatsappPhone || "",
+      });
+    } catch (err) {
+      setProfileError(
+        err instanceof Error ? err.message : "Gagal memuat profil usaha."
+      );
+    } finally {
+      setProfileLoading(false);
+    }
+  }, []);
 
   // ===== FETCH PRODUCTS =====
   const fetchProducts = useCallback(async () => {
@@ -430,9 +462,10 @@ export default function WACommercePage() {
   }, [orderStatus, orderPage]);
 
   useEffect(() => {
+    fetchBusinessProfile();
     fetchProducts();
     fetchPaidSummary();
-  }, [fetchProducts, fetchPaidSummary]);
+  }, [fetchBusinessProfile, fetchProducts, fetchPaidSummary]);
   useEffect(() => {
     fetchOrders();
   }, [fetchOrders]);
@@ -524,6 +557,74 @@ export default function WACommercePage() {
             </Link>
           </Button>
         </div>
+
+        {/* Profil Usaha Summary Card */}
+        <Card className="border-border/60 rounded-2xl shadow-xs">
+          <CardHeader className="flex flex-row items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-600/10 shrink-0">
+                <Building2 className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+              </div>
+              <CardTitle className="text-lg sm:text-xl truncate">
+                Profil Usaha
+              </CardTitle>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              asChild
+              className="h-10 px-4 text-sm sm:text-base shrink-0"
+            >
+              <Link href="/wa-commerce/edit">Edit Usaha</Link>
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {profileLoading ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Skeleton className="h-20 w-full rounded-xl" />
+                <Skeleton className="h-20 w-full rounded-xl" />
+              </div>
+            ) : profileError ? (
+              <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/5 text-sm sm:text-base text-rose-700 dark:text-rose-400">
+                {profileError}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="rounded-xl border border-border/60 bg-muted/25 p-4 min-w-0">
+                  <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                    <Building2 className="h-4 w-4 shrink-0" />
+                    <span>Nama Usaha / UMKM</span>
+                  </div>
+                  <p
+                    className={`mt-1.5 text-base sm:text-lg font-semibold truncate ${
+                      !businessProfile.businessName
+                        ? "text-muted-foreground italic font-normal"
+                        : "text-foreground"
+                    }`}
+                  >
+                    {businessProfile.businessName || "Belum diatur"}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-border/60 bg-muted/25 p-4 min-w-0">
+                  <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                    <Phone className="h-4 w-4 shrink-0" />
+                    <span>Nomor WhatsApp Bisnis</span>
+                  </div>
+                  <p
+                    className={`mt-1.5 text-base sm:text-lg font-semibold tabular-nums truncate ${
+                      !businessProfile.whatsappPhone
+                        ? "text-muted-foreground italic font-normal"
+                        : "text-foreground"
+                    }`}
+                  >
+                    {businessProfile.whatsappPhone || "Belum diatur"}
+                  </p>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
         {/* Stat Cards: Gross Sales vs Total Potongan MDR vs Net Bank Payout */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
