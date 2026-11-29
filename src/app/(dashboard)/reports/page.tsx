@@ -622,7 +622,7 @@ export default function ReportsPage() {
                 <p className="text-xs text-muted-foreground">
                   Belum mengatur nomor WhatsApp?{" "}
                   <Link
-                    href="/settings"
+                    href="/wa-commerce/edit"
                     className="text-blue-600 dark:text-blue-400 font-medium underline"
                   >
                     Buka Pengaturan Bisnis

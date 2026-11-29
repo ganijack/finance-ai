@@ -81,6 +81,7 @@ export async function GET() {
           id: true,
           name: true,
           username: true,
+          avatarUrl: true,
           businessName: true,
           whatsappPhone: true,
         },
@@ -110,6 +111,9 @@ export async function GET() {
 
     return NextResponse.json({
       ...settings,
+      fullName: dbUser?.name ?? "",
+      username: dbUser?.username ?? "",
+      avatarUrl: dbUser?.avatarUrl ?? "",
       businessName: dbUser?.businessName ?? "",
       whatsappPhone: dbUser?.whatsappPhone ?? "",
       storeCode,
@@ -142,6 +146,8 @@ export async function PUT(request: NextRequest) {
       theme,
       language,
       timezone,
+      fullName,
+      username,
       businessName,
       whatsappPhone,
       qrisMdrRate,
@@ -217,6 +223,40 @@ export async function PUT(request: NextRequest) {
     const userUpdate: Prisma.UserUpdateInput = {};
     let shouldUpdateUser = false;
 
+    if (fullName !== undefined) {
+      if (fullName !== null && typeof fullName !== "string") {
+        return NextResponse.json(
+          { error: "Nama lengkap harus berupa teks." },
+          { status: 400 }
+        );
+      }
+      const cleaned = typeof fullName === "string" ? fullName.trim() : "";
+      userUpdate.name = cleaned || null;
+      shouldUpdateUser = true;
+    }
+
+    if (username !== undefined) {
+      if (username !== null && typeof username !== "string") {
+        return NextResponse.json(
+          { error: "Username harus berupa teks." },
+          { status: 400 }
+        );
+      }
+      const cleaned =
+        typeof username === "string" ? username.trim().replace(/^@+/, "") : "";
+      if (cleaned && !/^[a-zA-Z0-9._]{3,30}$/.test(cleaned)) {
+        return NextResponse.json(
+          {
+            error:
+              "Username harus 3-30 karakter (huruf, angka, titik, atau underscore).",
+          },
+          { status: 400 }
+        );
+      }
+      userUpdate.username = cleaned || null;
+      shouldUpdateUser = true;
+    }
+
     if (businessName !== undefined) {
       if (businessName !== null && typeof businessName !== "string") {
         return NextResponse.json(
@@ -248,6 +288,12 @@ export async function PUT(request: NextRequest) {
         create: {
           id: user.id,
           email: user.email || "",
+          name:
+            typeof userUpdate.name === "string" ? userUpdate.name : null,
+          username:
+            typeof userUpdate.username === "string"
+              ? userUpdate.username
+              : null,
           businessName:
             typeof userUpdate.businessName === "string"
               ? userUpdate.businessName
@@ -293,21 +339,47 @@ export async function PUT(request: NextRequest) {
     const updatedUser = await prisma.user.findUnique({
       where: { id: user.id },
       select: {
+        id: true,
+        name: true,
+        username: true,
+        avatarUrl: true,
         businessName: true,
         whatsappPhone: true,
       },
     });
 
+    const storeCode = buildStoreCode({
+      id: updatedUser?.id ?? user.id,
+      username: updatedUser?.username,
+      businessName: updatedUser?.businessName,
+      name: updatedUser?.name,
+    });
+    const storeWaLink = buildWhatsAppStoreLink(storeCode);
+
     return NextResponse.json({
       ...settings,
+      fullName: updatedUser?.name ?? "",
+      username: updatedUser?.username ?? "",
+      avatarUrl: updatedUser?.avatarUrl ?? "",
       businessName: updatedUser?.businessName ?? "",
       whatsappPhone: updatedUser?.whatsappPhone ?? "",
+      storeCode,
+      storeWaLink,
     });
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
     ) {
+      const target = Array.isArray(error.meta?.target)
+        ? error.meta.target.join(",")
+        : String(error.meta?.target ?? "");
+      if (target.includes("username")) {
+        return NextResponse.json(
+          { error: "Username ini sudah digunakan oleh akun lain." },
+          { status: 409 }
+        );
+      }
       return NextResponse.json(
         { error: "Nomor WhatsApp ini sudah terdaftar pada akun lain." },
         { status: 409 }

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { BrandLogo } from "@/components/shared/brand-logo";
@@ -26,6 +27,8 @@ import {
 } from "@/components/ui/popover";
 
 export default function RegisterPage() {
+  const [fullName, setFullName] = useState("");
+  const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -34,6 +37,8 @@ export default function RegisterPage() {
   const [currency, setCurrency] = useState("IDR");
   const [currencySearch, setCurrencySearch] = useState("");
   const [currencyOpen, setCurrencyOpen] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [termsError, setTermsError] = useState(false);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
   const supabase = createClient();
@@ -52,20 +57,53 @@ export default function RegisterPage() {
     c.code.toLowerCase().includes(currencySearch.toLowerCase())
   );
 
+  const cleanedUsernamePreview = username.trim().replace(/^@+/, "");
+  const isUsernameInvalid =
+    cleanedUsernamePreview.length > 0 &&
+    !/^[a-zA-Z0-9._]{3,30}$/.test(cleanedUsernamePreview);
+
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    const cleanedFullName = fullName.trim();
+    const cleanedUsername = username.trim().replace(/^@+/, "");
+
+    if (!cleanedFullName) {
+      toast.error("Full name is required.");
+      return;
+    }
+
+    if (!/^[a-zA-Z0-9._]{3,30}$/.test(cleanedUsername)) {
+      toast.error(
+        "Username must be 3-30 characters and only contain letters, numbers, dots, or underscores."
+      );
+      return;
+    }
 
     if (password !== confirmPassword) {
       toast.error("Passwords do not match.");
       return;
     }
 
+    if (!acceptedTerms) {
+      setTermsError(true);
+      toast.error("Please agree to the Terms of Service to create an account.");
+      return;
+    }
+
+    setTermsError(false);
     setLoading(true);
 
     try {
       const { error } = await supabase.auth.signUp({
         email,
         password,
+        options: {
+          data: {
+            full_name: cleanedFullName,
+            username: cleanedUsername,
+          },
+        },
       });
 
       if (error) {
@@ -73,12 +111,16 @@ export default function RegisterPage() {
         return;
       }
 
-      // Save currency preference
+      // Save currency preference and sync profile identity to database
       try {
         await fetch("/api/settings", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ currency }),
+          body: JSON.stringify({
+            currency,
+            fullName: cleanedFullName,
+            username: cleanedUsername,
+          }),
         });
       } catch {
         // Non-critical, settings will default to IDR
@@ -131,6 +173,37 @@ export default function RegisterPage() {
       </CardHeader>
       <form onSubmit={handleRegister}>
         <CardContent className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="fullName">Full Name</Label>
+            <Input
+              id="fullName"
+              type="text"
+              placeholder="John Doe"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              required
+              autoComplete="name"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="username">Username</Label>
+            <Input
+              id="username"
+              type="text"
+              placeholder="johndoe"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              required
+              minLength={3}
+              maxLength={30}
+              autoComplete="username"
+            />
+            {isUsernameInvalid && (
+              <p className="text-xs text-destructive">
+                Use 3-30 characters: letters, numbers, dots, or underscores.
+              </p>
+            )}
+          </div>
           <div className="space-y-2">
             <Label htmlFor="email">Email</Label>
             <Input
@@ -261,6 +334,54 @@ export default function RegisterPage() {
                 </div>
               </PopoverContent>
             </Popover>
+          </div>
+
+          {/* Terms of Service agreement */}
+          <div className="space-y-1.5 pt-1">
+            <div className="flex items-start gap-2.5">
+              <Checkbox
+                id="terms"
+                checked={acceptedTerms}
+                onCheckedChange={(checked) => {
+                  const isChecked = checked === true;
+                  setAcceptedTerms(isChecked);
+                  if (isChecked) setTermsError(false);
+                }}
+                aria-invalid={termsError}
+                className="mt-0.5"
+              />
+              <Label
+                htmlFor="terms"
+                className="text-sm font-normal leading-snug text-muted-foreground cursor-pointer"
+              >
+                I agree to the{" "}
+                <a
+                  href="/terms-of-service"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="font-medium text-primary underline underline-offset-4 hover:text-primary/80"
+                >
+                  Terms of Service
+                </a>{" "}
+                and{" "}
+                <a
+                  href="/privacy-policy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="font-medium text-primary underline underline-offset-4 hover:text-primary/80"
+                >
+                  Privacy Policy
+                </a>
+                .
+              </Label>
+            </div>
+            {termsError && (
+              <p className="text-xs text-destructive pl-6">
+                You must accept the Terms of Service to continue.
+              </p>
+            )}
           </div>
         </CardContent>
         <CardFooter className="flex flex-col gap-4">

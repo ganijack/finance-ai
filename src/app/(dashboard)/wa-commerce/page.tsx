@@ -36,6 +36,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StoreQrCode } from "@/components/wa-commerce/store-qr-code";
 import { toast } from "sonner";
 import {
   Package,
@@ -54,9 +55,11 @@ import {
   Percent,
   Wallet,
   FileSpreadsheet,
+  Building2,
   Copy,
   Check,
   Store,
+  QrCode,
 } from "lucide-react";
 
 type Product = {
@@ -357,6 +360,14 @@ export default function WACommercePage() {
     paidCount: 0,
   });
 
+  // Business Profile summary (loaded from /api/settings)
+  const [businessProfile, setBusinessProfile] = useState({
+    businessName: "",
+    whatsappPhone: "",
+  });
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [profileError, setProfileError] = useState<string | null>(null);
+
   // Tab
   const [activeTab, setActiveTab] = useState<"orders" | "products">("orders");
 
@@ -369,20 +380,32 @@ export default function WACommercePage() {
   } | null>(null);
   const [copiedStoreLink, setCopiedStoreLink] = useState(false);
 
-  const fetchStoreInfo = useCallback(async () => {
+  // ===== FETCH BUSINESS PROFILE & STORE DEEP LINK =====
+  const fetchBusinessProfile = useCallback(async () => {
+    setProfileLoading(true);
+    setProfileError(null);
     try {
       const res = await fetch("/api/settings");
-      if (res.ok) {
-        const data = await res.json();
-        setStoreInfo({
-          businessName: data.businessName || "",
-          storeCode: data.storeCode || "",
-          storeWaLink: data.storeWaLink || "",
-          whatsappPhone: data.whatsappPhone || "",
-        });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Gagal memuat profil usaha.");
       }
-    } catch {
-      // non-critical
+      setBusinessProfile({
+        businessName: data.businessName || "",
+        whatsappPhone: data.whatsappPhone || "",
+      });
+      setStoreInfo({
+        businessName: data.businessName || "",
+        storeCode: data.storeCode || "",
+        storeWaLink: data.storeWaLink || "",
+        whatsappPhone: data.whatsappPhone || "",
+      });
+    } catch (err) {
+      setProfileError(
+        err instanceof Error ? err.message : "Gagal memuat profil usaha."
+      );
+    } finally {
+      setProfileLoading(false);
     }
   }, []);
 
@@ -397,7 +420,6 @@ export default function WACommercePage() {
       toast.error("Gagal menyalin link");
     }
   };
-
   // ===== FETCH PRODUCTS =====
   const fetchProducts = useCallback(async () => {
     setProductsLoading(true);
@@ -471,10 +493,10 @@ export default function WACommercePage() {
   }, [orderStatus, orderPage]);
 
   useEffect(() => {
+    fetchBusinessProfile();
     fetchProducts();
     fetchPaidSummary();
-    fetchStoreInfo();
-  }, [fetchProducts, fetchPaidSummary, fetchStoreInfo]);
+  }, [fetchBusinessProfile, fetchProducts, fetchPaidSummary]);
   useEffect(() => {
     fetchOrders();
   }, [fetchOrders]);
@@ -566,6 +588,118 @@ export default function WACommercePage() {
             </Link>
           </Button>
         </div>
+
+        {/* Profil Usaha Summary Card */}
+        <Card className="border-border/60 rounded-2xl shadow-xs">
+          <CardHeader className="flex flex-row items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-600/10 shrink-0">
+                <Building2 className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+              </div>
+              <CardTitle className="text-lg sm:text-xl truncate">
+                Profil Usaha
+              </CardTitle>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              asChild
+              className="h-10 px-4 text-sm sm:text-base shrink-0"
+            >
+              <Link href="/wa-commerce/edit">Edit Usaha</Link>
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {profileLoading ? (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div className="lg:col-span-7 space-y-4">
+                  <Skeleton className="h-24 w-full rounded-xl" />
+                  <Skeleton className="h-24 w-full rounded-xl" />
+                </div>
+                <div className="lg:col-span-5">
+                  <Skeleton className="h-52 w-full rounded-xl" />
+                </div>
+              </div>
+            ) : profileError ? (
+              <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/5 text-sm sm:text-base text-rose-700 dark:text-rose-400">
+                {profileError}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                {/* Left column: Top Nama Usaha, Bottom Nomor WABA */}
+                <div className="lg:col-span-7 flex flex-col gap-4">
+                  <div className="flex-1 rounded-xl border border-border/60 bg-muted/25 p-4 sm:p-5 flex flex-col justify-center min-w-0">
+                    <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                      <Building2 className="h-4 w-4 shrink-0" />
+                      <span>Nama Usaha / UMKM</span>
+                    </div>
+                    <p
+                      className={`mt-1.5 text-base sm:text-lg font-semibold truncate ${
+                        !businessProfile.businessName
+                          ? "text-muted-foreground italic font-normal"
+                          : "text-foreground"
+                      }`}
+                    >
+                      {businessProfile.businessName || "Belum diatur"}
+                    </p>
+                  </div>
+
+                  <div className="flex-1 rounded-xl border border-border/60 bg-muted/25 p-4 sm:p-5 flex flex-col justify-center min-w-0">
+                    <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                      <Phone className="h-4 w-4 shrink-0" />
+                      <span>Nomor WhatsApp Bisnis</span>
+                    </div>
+                    <p
+                      className={`mt-1.5 text-base sm:text-lg font-semibold tabular-nums truncate ${
+                        !businessProfile.whatsappPhone
+                          ? "text-muted-foreground italic font-normal"
+                          : "text-foreground"
+                      }`}
+                    >
+                      {businessProfile.whatsappPhone || "Belum diatur"}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Right column: Auto-generated Store QR Code from Link Toko */}
+                <div className="lg:col-span-5 rounded-xl border border-border/60 bg-muted/25 p-4 sm:p-5 flex flex-col items-center justify-center text-center gap-3 min-h-[230px]">
+                  <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                    <QrCode className="h-4 w-4 shrink-0" />
+                    <span>QR Toko WhatsApp (Otomatis)</span>
+                  </div>
+
+                  {businessProfile.businessName && storeInfo?.storeWaLink ? (
+                    <StoreQrCode
+                      url={storeInfo.storeWaLink}
+                      storeCode={storeInfo.storeCode}
+                      businessName={businessProfile.businessName}
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center gap-3 py-2">
+                      <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-dashed border-border bg-background/60 text-muted-foreground">
+                        <QrCode className="h-8 w-8 opacity-50" />
+                      </div>
+                      <p className="text-sm text-muted-foreground max-w-[220px]">
+                        Atur Nama Usaha terlebih dahulu agar QR unik toko Anda
+                        otomatis dibuat.
+                      </p>
+                      <Button
+                        size="sm"
+                        asChild
+                        className="h-10 px-4 gap-2 bg-blue-600 hover:bg-blue-700 text-white"
+                      >
+                        <Link href="/wa-commerce/edit">
+                          <Plus className="h-4 w-4" />
+                          <span>Atur Nama Usaha</span>
+                        </Link>
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
         {/* Stat Cards: Gross Sales vs Total Potongan MDR vs Net Bank Payout */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">

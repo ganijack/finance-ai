@@ -170,7 +170,7 @@ export default function DashboardPage() {
                     title="Atur ambang alert COGS"
                   >
                     <Link
-                      href="/settings"
+                      href="/wa-commerce/edit"
                       aria-label="Atur ambang peringatan harga bahan baku"
                     >
                       <SlidersHorizontal className="h-4 w-4" />
