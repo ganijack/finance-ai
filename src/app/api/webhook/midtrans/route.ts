@@ -200,14 +200,26 @@ export async function POST(req: Request) {
           });
 
           // 1. Verified digital receipt to Customer
+          const customerHeaderLines = [
+            `✅ *STRUK PEMBAYARAN TERVERIFIKASI*`,
+            `Toko: *${shopName}*`,
+            `Kode Order: #${shortCode}`,
+          ];
+          if (order.customerName) {
+            customerHeaderLines.push(`Pelanggan: *${order.customerName}*`);
+          }
+          if (order.tableNumber) {
+            customerHeaderLines.push(`Meja: *${order.tableNumber}*`);
+          }
+          customerHeaderLines.push(
+            `Metode: ${mdr.paymentType.toUpperCase()}`,
+            `Waktu Lunas: ${paidTimeLabel} WIB`
+          );
+
           await sendWhatsAppMessage(
             order.customerPhone,
             [
-              `✅ *STRUK PEMBAYARAN TERVERIFIKASI*`,
-              `Toko: *${shopName}*`,
-              `Kode Order: #${shortCode}`,
-              `Metode: ${mdr.paymentType.toUpperCase()}`,
-              `Waktu Lunas: ${paidTimeLabel} WIB`,
+              ...customerHeaderLines,
               "",
               itemLines,
               "",
@@ -220,12 +232,22 @@ export async function POST(req: Request) {
 
           // 2. Automated Gross-to-Net settlement notice to Merchant
           if (order.user.whatsappPhone) {
+            const merchantCustomerLabel = order.customerName
+              ? `${order.customerName} (+${order.customerPhone})`
+              : `+${order.customerPhone}`;
+            const merchantHeaderLines = [
+              `💰 *Pembayaran Masuk & Tercatat Otomatis (#${shortCode})*`,
+              `Pelanggan: ${merchantCustomerLabel}`,
+            ];
+            if (order.tableNumber) {
+              merchantHeaderLines.push(`Meja: *${order.tableNumber}*`);
+            }
+            merchantHeaderLines.push(`Metode: ${mdr.rateLabel}`);
+
             await sendWhatsAppMessage(
               order.user.whatsappPhone,
               [
-                `💰 *Pembayaran Masuk & Tercatat Otomatis (#${shortCode})*`,
-                `Pelanggan: +${order.customerPhone}`,
-                `Metode: ${mdr.rateLabel}`,
+                ...merchantHeaderLines,
                 "",
                 `*Item Dibeli:*`,
                 itemLines,

@@ -72,6 +72,7 @@ model UserSettings {
   vaFlatFee           Float   @default(4000)  // IDR 4,000 flat Virtual Account fee
   cogsAlertThreshold  Float   @default(0.05)  // Trigger COGS hike alert at >= 5% unit price increase
   weeklyReportEnabled Boolean @default(true)
+  isTableSystemActive Boolean @default(false) @map("is_table_system_active")
 }
 
 model Notification {
@@ -124,6 +125,7 @@ model User {
   auditLogs           AuditLog[]
   feedbacks           Feedback[]
   products            Product[]
+  customers           Customer[]
   orders              Order[]
   pendingTransactions PendingTransaction[]
   rawMaterialPrices   RawMaterialPrice[]
@@ -244,12 +246,32 @@ model Product {
   @@index([userId])
 }
 
+model Customer {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  phone       String   @map("nomor_hp")
+  name        String   @map("nama")
+  tableNumber String?  @map("nomor_meja")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  orders Order[]
+
+  @@unique([userId, phone])
+  @@index([userId])
+  @@index([phone])
+}
+
 model Order {
   id            String    @id @default(cuid())
   userId        String
   user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customerId    String?
+  customer      Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
   customerPhone String
   customerName  String?
+  tableNumber   String?   @map("nomor_meja")
   totalAmount   Float
   status        String    @default("PENDING") // PENDING, PAID, CANCELED
   paymentLink   String?
@@ -265,7 +287,9 @@ model Order {
   expenses Expense[]
 
   @@index([userId])
+  @@index([customerId])
   @@index([customerPhone])
+  @@index([userId, customerPhone, status, paidAt])
 }
 
 model OrderItem {

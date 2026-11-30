@@ -19,15 +19,20 @@ import {
   clearCustomerCart,
   clearCustomerStoreSession,
   clearPendingProduct,
+  findRecentPaidOrderTable,
   getCustomerWaSession,
   MAX_ORDER_QUANTITY,
   MIN_ORDER_QUANTITY,
+  parseCustomerNameInput,
   parseIntegerQuantityInput,
+  parseTableNumberInput,
   replaceCustomerCart,
-  setActiveCustomerStore,
   setPendingProductForQuantity,
+  updateCustomerOnboardingState,
   upsertCustomerCartItem,
+  upsertMerchantCustomer,
   type CustomerCartItem,
+  type CustomerWaSession,
 } from "./wa-customer-session";
 import { multimodalAIService } from "@/services/ai/multimodal-service";
 import { ledgerAndAdvisorService } from "@/services/ai/weekly-advisor";
@@ -670,10 +675,17 @@ async function handleMerchantMessage(
 
 type ActiveMerchantWithProducts = Prisma.UserGetPayload<{
   include: {
+    settings: true;
     products: true;
     _count: { select: { products: true } };
   };
 }>;
+
+interface CatalogCustomerContext {
+  customerName?: string | null;
+  tableNumber?: string | null;
+  autoDetectedTable?: boolean;
+}
 
 async function sendMerchantCatalog(
   to: string,
@@ -689,7 +701,8 @@ async function sendMerchantCatalog(
       description: string | null;
     }[];
   },
-  cart: CustomerCartItem[] = []
+  cart: CustomerCartItem[] = [],
+  context?: CatalogCustomerContext
 ) {
   const shopName = getStoreDisplayName(merchant);
   if (!merchant.products.length) {
@@ -718,6 +731,15 @@ async function sendMerchantCatalog(
     };
   });
 
+  const infoParts: string[] = [];
+  if (context?.customerName) {
+    infoParts.push(`Pelanggan: *${context.customerName}*`);
+  }
+  if (context?.tableNumber) {
+    infoParts.push(`Meja: *${context.tableNumber}*`);
+  }
+  const identityLine = infoParts.length > 0 ? infoParts.join(" | ") : null;
+
   let bodyText: string;
   if (cart.length > 0) {
     const subtotal = cart.reduce(
@@ -734,23 +756,37 @@ async function sendMerchantCatalog(
       cartSummaryLines.push(`...dan ${cart.length - 6} menu lainnya.`);
     }
 
-    bodyText = [
-      `*Keranjang Anda di ${shopName}:*`,
+    const lines = [`*Keranjang Anda di ${shopName}:*`];
+    if (identityLine) lines.push(identityLine);
+    lines.push(
       ...cartSummaryLines,
       `*Subtotal: ${formatRupiah(subtotal)}*`,
       "",
       `Pilih menu lain di bawah untuk ditambah ke keranjang (atau pilih menu yang sama untuk ubah jumlah).`,
-      `Jika sudah fix, ketik *bayar* atau *keranjang*.`,
-    ].join("\n");
+      `Jika sudah fix, ketik *bayar* atau *keranjang*.`
+    );
+    bodyText = lines.join("\n");
   } else {
-    bodyText = [
-      `Halo! Selamat datang di *${shopName}*.`,
+    const greeting = context?.customerName
+      ? `Halo *${context.customerName}*! Selamat datang di *${shopName}*.`
+      : `Halo! Selamat datang di *${shopName}*.`;
+
+    const lines = [greeting];
+    if (context?.tableNumber) {
+      lines.push(
+        context.autoDetectedTable
+          ? `Nomor Meja: *${context.tableNumber}* _(terdeteksi otomatis dari pesanan lunas < 1 jam terakhir)_`
+          : `Nomor Meja: *${context.tableNumber}*`
+      );
+    }
+    lines.push(
       "",
       `*Cara memesan:*`,
       `1. Tekan *Pilih Menu* di bawah lalu pilih produk.`,
       `2. Balas dengan *angka jumlah* (contoh: *2*).`,
-      `3. Anda bisa tambah menu lain lagi, lalu tekan *Fix & Bayar* jika semua sudah sesuai.`,
-    ].join("\n");
+      `3. Anda bisa tambah menu lain lagi, lalu tekan *Fix & Bayar* jika semua sudah sesuai.`
+    );
+    bodyText = lines.join("\n");
   }
 
   return sendWhatsAppInteractiveMessage(
@@ -803,6 +839,20 @@ const SWITCH_STORE_COMMANDS = new Set([
   "pilih toko",
 ]);
 
+const START_ONBOARDING_COMMANDS = new Set([
+  "start",
+  "/start",
+  "mulai",
+  "ganti nama",
+  "ubah nama",
+]);
+
+const CHANGE_TABLE_COMMANDS = new Set([
+  "ganti meja",
+  "ubah meja",
+  "pindah meja",
+]);
+
 const MENU_COMMANDS = new Set([
   "menu",
   "beli",
@@ -837,6 +887,174 @@ const CLEAR_CART_COMMANDS = new Set([
   "kosongkan",
   "ulang",
 ]);
+
+type MerchantForCatalog = {
+  id: string;
+  username?: string | null;
+  businessName?: string | null;
+  name?: string | null;
+  settings?: { isTableSystemActive: boolean } | null;
+  products: {
+    id: string;
+    name: string;
+    price: number;
+    description: string | null;
+  }[];
+};
+
+async function sendNameOnboardingPrompt(to: string, shopName: string) {
+  return sendWhatsAppMessage(
+    to,
+    [
+      `Halo! Selamat datang di *${shopName}*.`,
+      "",
+      `Sebelum mulai memesan, silakan ketik *Nama* Anda terlebih dahulu (contoh: *Budi*).`,
+    ].join("\n")
+  );
+}
+
+async function sendTableNumberPrompt(
+  to: string,
+  shopName: string,
+  customerName: string
+) {
+  return sendWhatsAppMessage(
+    to,
+    [
+      `Terima kasih, *${customerName}*!`,
+      "",
+      `*${shopName}* menggunakan *Sistem Meja*. Silakan ketik *Nomor Meja* Anda saat ini sebelum memesan (contoh: *5* atau *A2*).`,
+    ].join("\n")
+  );
+}
+
+/**
+ * Step 2 of Customer Onboarding (after Name is known):
+ * - If Merchant Table System = OFF -> skip table question, go straight to menu.
+ * - If Merchant Table System = ON -> check if customer has a PAID order within 1 hour:
+ *   - Repeat Order (PAID < 1h with tableNumber) -> auto-reuse previous tableNumber, DO NOT ask again.
+ *   - New order / > 1h / unpaid -> ask customer to input tableNumber before ordering.
+ */
+async function resolveTableStepAndOpenMenu(
+  from: string,
+  merchant: MerchantForCatalog,
+  customerName: string,
+  existingSession: CustomerWaSession | null,
+  options?: { refreshStoreExpiry?: boolean; resetCart?: boolean }
+) {
+  const shopName = getStoreDisplayName(merchant);
+  const isTableSystemActive = Boolean(merchant.settings?.isTableSystemActive);
+  const sameStore = existingSession?.merchantId === merchant.id;
+  const activeCart =
+    options?.resetCart || !sameStore ? [] : existingSession?.cart ?? [];
+
+  if (!isTableSystemActive) {
+    const updated = await updateCustomerOnboardingState(from, merchant.id, {
+      onboardingStep: "READY",
+      customerName,
+      tableNumber: null,
+      needsTableRecheck: false,
+      resetCart: options?.resetCart,
+      refreshStoreExpiry: options?.refreshStoreExpiry,
+    });
+    return sendMerchantCatalog(from, merchant, updated.cart, {
+      customerName,
+      tableNumber: null,
+    });
+  }
+
+  // Keep already-verified table number during an in-progress cart before checkout
+  if (
+    sameStore &&
+    !options?.resetCart &&
+    existingSession?.onboardingStep === "READY" &&
+    existingSession.tableNumber &&
+    !existingSession.needsTableRecheck
+  ) {
+    return sendMerchantCatalog(from, merchant, activeCart, {
+      customerName,
+      tableNumber: existingSession.tableNumber,
+    });
+  }
+
+  // Table System = ON -> Check for PAID repeat order within last 1 hour
+  const recentPaid = await findRecentPaidOrderTable(merchant.id, from);
+  if (recentPaid) {
+    await upsertMerchantCustomer(merchant.id, from, {
+      name: customerName,
+      tableNumber: recentPaid.tableNumber,
+    });
+
+    const updated = await updateCustomerOnboardingState(from, merchant.id, {
+      onboardingStep: "READY",
+      customerName,
+      tableNumber: recentPaid.tableNumber,
+      needsTableRecheck: false,
+      resetCart: options?.resetCart,
+      refreshStoreExpiry: options?.refreshStoreExpiry,
+    });
+
+    return sendMerchantCatalog(from, merchant, updated.cart, {
+      customerName,
+      tableNumber: recentPaid.tableNumber,
+      autoDetectedTable: true,
+    });
+  }
+
+  // Order Baru / > 1 jam / Belum bayar -> Wajib tanya Nomor Meja
+  await updateCustomerOnboardingState(from, merchant.id, {
+    onboardingStep: "AWAITING_TABLE",
+    customerName,
+    tableNumber: null,
+    needsTableRecheck: false,
+    resetCart: options?.resetCart,
+    refreshStoreExpiry: options?.refreshStoreExpiry,
+  });
+
+  return sendTableNumberPrompt(from, shopName, customerName);
+}
+
+/**
+ * Entry point whenever a customer starts chatting with a store (`TOKO <code>`,
+ * `SELECT_STORE_`, `start`, or resuming an active 1-hour store session).
+ */
+async function beginOrResumeStoreSession(
+  from: string,
+  merchant: MerchantForCatalog,
+  options?: { forceAskName?: boolean; refreshStoreExpiry?: boolean }
+) {
+  const shopName = getStoreDisplayName(merchant);
+  if (!merchant.products.length) {
+    return sendWhatsAppMessage(
+      from,
+      `Maaf, *${shopName}* belum memiliki produk aktif saat ini.`
+    );
+  }
+
+  const session = await getCustomerWaSession(from);
+  const sameStore = session?.merchantId === merchant.id;
+  const knownName =
+    options?.forceAskName || !sameStore ? null : session?.customerName ?? null;
+
+  // Step 1: Input Nama (mandatory on first chat, `start`, or new session)
+  if (!knownName) {
+    await updateCustomerOnboardingState(from, merchant.id, {
+      onboardingStep: "AWAITING_NAME",
+      customerName: null,
+      tableNumber: null,
+      needsTableRecheck: false,
+      resetCart: !sameStore || Boolean(options?.forceAskName),
+      refreshStoreExpiry: true,
+    });
+    return sendNameOnboardingPrompt(from, shopName);
+  }
+
+  // Step 2: Conditional Table Number -> Menu
+  return resolveTableStepAndOpenMenu(from, merchant, knownName, session, {
+    refreshStoreExpiry: options?.refreshStoreExpiry,
+    resetCart: false,
+  });
+}
 
 async function sendQuantityPrompt(
   to: string,
@@ -876,7 +1094,8 @@ async function sendCartReviewCard(
   to: string,
   shopName: string,
   cart: CustomerCartItem[],
-  note?: string
+  note?: string,
+  context?: { customerName?: string | null; tableNumber?: string | null }
 ) {
   const totalQty = cart.reduce((sum, item) => sum + item.quantity, 0);
   const grandTotal = cart.reduce(
@@ -898,6 +1117,13 @@ async function sendCartReviewCard(
   const lines: string[] = [];
   if (note) {
     lines.push(`_${note}_`, "");
+  }
+
+  const metaParts: string[] = [];
+  if (context?.customerName) metaParts.push(`Nama: *${context.customerName}*`);
+  if (context?.tableNumber) metaParts.push(`Meja: *${context.tableNumber}*`);
+  if (metaParts.length > 0) {
+    lines.push(metaParts.join(" | "), "");
   }
 
   lines.push(
@@ -928,6 +1154,7 @@ async function loadMerchantWithActiveProducts(merchantId: string) {
   return prisma.user.findUnique({
     where: { id: merchantId },
     include: {
+      settings: true,
       products: {
         where: { active: true },
         take: 10,
@@ -942,21 +1169,6 @@ async function checkoutCustomerCart(
   merchantId: string,
   cart: CustomerCartItem[]
 ) {
-  if (!cart.length) {
-    const merchant = await loadMerchantWithActiveProducts(merchantId);
-    if (merchant && merchant.products.length > 0) {
-      await sendWhatsAppMessage(
-        from,
-        "Keranjang Anda masih kosong. Silakan pilih menu terlebih dahulu."
-      );
-      return sendMerchantCatalog(from, merchant, []);
-    }
-    return sendWhatsAppMessage(
-      from,
-      "Keranjang Anda masih kosong. Ketik *beli* untuk melihat menu."
-    );
-  }
-
   const merchant = await loadMerchantWithActiveProducts(merchantId);
   if (!merchant) {
     await clearCustomerStoreSession(from);
@@ -967,6 +1179,61 @@ async function checkoutCustomerCart(
   }
 
   const shopName = getStoreDisplayName(merchant);
+  const session = await getCustomerWaSession(from);
+
+  if (!cart.length) {
+    if (merchant.products.length > 0) {
+      await sendWhatsAppMessage(
+        from,
+        "Keranjang Anda masih kosong. Silakan pilih menu terlebih dahulu."
+      );
+      return beginOrResumeStoreSession(from, merchant);
+    }
+    return sendWhatsAppMessage(
+      from,
+      "Keranjang Anda masih kosong. Ketik *beli* untuk melihat menu."
+    );
+  }
+
+  // Ensure customer name is present before checkout
+  let customerName = session?.customerName?.trim() || null;
+  if (!customerName) {
+    const existingCustomer = await prisma.customer.findUnique({
+      where: { userId_phone: { userId: merchant.id, phone: from } },
+      select: { name: true },
+    });
+    customerName = existingCustomer?.name?.trim() || null;
+  }
+
+  if (!customerName) {
+    await updateCustomerOnboardingState(from, merchant.id, {
+      onboardingStep: "AWAITING_NAME",
+      customerName: null,
+      resetCart: false,
+    });
+    return sendNameOnboardingPrompt(from, shopName);
+  }
+
+  // Ensure table number is resolved if merchant's Table System is ON
+  const isTableSystemActive = Boolean(merchant.settings?.isTableSystemActive);
+  let effectiveTableNumber: string | null = isTableSystemActive
+    ? session?.tableNumber?.trim() || null
+    : null;
+
+  if (isTableSystemActive && !effectiveTableNumber) {
+    const recentPaid = await findRecentPaidOrderTable(merchant.id, from);
+    if (recentPaid) {
+      effectiveTableNumber = recentPaid.tableNumber;
+    } else {
+      await updateCustomerOnboardingState(from, merchant.id, {
+        onboardingStep: "AWAITING_TABLE",
+        customerName,
+        tableNumber: null,
+        resetCart: false,
+      });
+      return sendTableNumberPrompt(from, shopName, customerName);
+    }
+  }
 
   // Re-verify all cart products against DB for active status and authoritative prices
   const dbProducts = await prisma.product.findMany({
@@ -1002,27 +1269,40 @@ async function checkoutCustomerCart(
         from,
         `Maaf, produk berikut sudah tidak tersedia: ${unavailableNames.join(", ")}. Silakan pilih menu lain.`
       );
-      return sendMerchantCatalog(from, merchant, []);
+      return sendMerchantCatalog(from, merchant, [], {
+        customerName,
+        tableNumber: effectiveTableNumber,
+      });
     }
 
     return sendCartReviewCard(
       from,
       shopName,
       verifiedItems,
-      `Produk berikut sudah tidak tersedia dan dihapus otomatis: ${unavailableNames.join(", ")}. Periksa kembali pesanan sebelum bayar.`
+      `Produk berikut sudah tidak tersedia dan dihapus otomatis: ${unavailableNames.join(", ")}. Periksa kembali pesanan sebelum bayar.`,
+      { customerName, tableNumber: effectiveTableNumber }
     );
   }
+
+  // Persist customer record (`nomor_hp`, `nama`, `nomor_meja`)
+  const customerRecord = await upsertMerchantCustomer(merchant.id, from, {
+    name: customerName,
+    ...(isTableSystemActive ? { tableNumber: effectiveTableNumber } : {}),
+  });
 
   const totalAmount = verifiedItems.reduce(
     (sum, item) => sum + item.unitPrice * item.quantity,
     0
   );
 
-  // Create one multi-item Order bound to the merchant
+  // Create one multi-item Order bound to the merchant & customer
   const order = await prisma.order.create({
     data: {
       userId: merchant.id,
+      customerId: customerRecord.id,
       customerPhone: from,
+      customerName: customerRecord.name,
+      tableNumber: effectiveTableNumber,
       totalAmount,
       status: "PENDING",
       items: {
@@ -1038,7 +1318,7 @@ async function checkoutCustomerCart(
   const paymentLink = await generateMidtransPayment(
     order.id,
     totalAmount,
-    { first_name: "Customer", phone: from },
+    { first_name: customerRecord.name.slice(0, 50), phone: from },
     verifiedItems.map((item) => ({
       id: item.productId,
       price: item.unitPrice,
@@ -1063,8 +1343,8 @@ async function checkoutCustomerCart(
     data: { paymentLink },
   });
 
-  // Empty cart after checkout while keeping the 1-hour sticky store session alive
-  await clearCustomerCart(from, merchant.id);
+  // Empty cart & trigger 1-hour PAID table check on next order while keeping sticky store session
+  await clearCustomerCart(from, merchant.id, { requireTableRecheck: true });
 
   const expiredAt = new Date(Date.now() + 30 * 60 * 1000);
   const expiredTime = expiredAt.toLocaleTimeString("id-ID", {
@@ -1078,10 +1358,18 @@ async function checkoutCustomerCart(
       `• *${item.name}* x${item.quantity} (${formatRupiah(item.unitPrice * item.quantity)})`
   );
 
+  const checkoutHeader = [
+    `🧾 *Pesanan di ${shopName} berhasil dibuat (#${order.id.slice(-8)})*`,
+    `Nama: *${customerRecord.name}*`,
+  ];
+  if (effectiveTableNumber) {
+    checkoutHeader.push(`Meja: *${effectiveTableNumber}*`);
+  }
+
   return sendWhatsAppMessage(
     from,
     [
-      `🧾 *Pesanan di ${shopName} berhasil dibuat (#${order.id.slice(-8)})*`,
+      ...checkoutHeader,
       "",
       ...itemSummaryLines,
       "",
@@ -1106,6 +1394,7 @@ async function handleCustomerMessage(from: string, messageData: any) {
     const activeMerchants = await prisma.user.findMany({
       where: { products: { some: { active: true } } },
       include: {
+        settings: true,
         products: {
           where: { active: true },
           take: 10,
@@ -1135,19 +1424,15 @@ async function handleCustomerMessage(from: string, messageData: any) {
       const matchedMerchant = matchStoreQuery(activeMerchants, query);
 
       if (matchedMerchant) {
-        const updatedSession = await setActiveCustomerStore(
-          from,
-          matchedMerchant.id
-        );
-        return sendMerchantCatalog(from, matchedMerchant, updatedSession.cart);
+        return beginOrResumeStoreSession(from, matchedMerchant, {
+          refreshStoreExpiry: true,
+        });
       }
 
       if (activeMerchants.length === 1) {
-        const updatedSession = await setActiveCustomerStore(
-          from,
-          activeMerchants[0].id
-        );
-        return sendMerchantCatalog(from, activeMerchants[0], updatedSession.cart);
+        return beginOrResumeStoreSession(from, activeMerchants[0], {
+          refreshStoreExpiry: true,
+        });
       }
 
       return sendStoreSelector(
@@ -1161,8 +1446,10 @@ async function handleCustomerMessage(from: string, messageData: any) {
     if (SWITCH_STORE_COMMANDS.has(lower)) {
       await clearCustomerStoreSession(from);
       if (activeMerchants.length === 1) {
-        await setActiveCustomerStore(from, activeMerchants[0].id);
-        return sendMerchantCatalog(from, activeMerchants[0]);
+        return beginOrResumeStoreSession(from, activeMerchants[0], {
+          forceAskName: true,
+          refreshStoreExpiry: true,
+        });
       }
       return sendStoreSelector(from, activeMerchants);
     }
@@ -1172,8 +1459,117 @@ async function handleCustomerMessage(from: string, messageData: any) {
       ? activeMerchants.find((m) => m.id === session.merchantId) ?? null
       : null;
 
-    // 3. Awaiting integer quantity input for the selected product
+    // 3. Explicit `start` / `mulai` / `ganti nama` command -> restart onboarding from Name
+    if (START_ONBOARDING_COMMANDS.has(lower)) {
+      if (stickyMerchant) {
+        return beginOrResumeStoreSession(from, stickyMerchant, {
+          forceAskName: true,
+          refreshStoreExpiry: true,
+        });
+      }
+      if (activeMerchants.length === 1) {
+        return beginOrResumeStoreSession(from, activeMerchants[0], {
+          forceAskName: true,
+          refreshStoreExpiry: true,
+        });
+      }
+      return sendStoreSelector(from, activeMerchants);
+    }
+
+    // 4. Customer Onboarding Step 1: Awaiting Name
+    if (session?.onboardingStep === "AWAITING_NAME" && stickyMerchant) {
+      const parsedName = parseCustomerNameInput(body);
+      if (!parsedName.valid || !parsedName.name) {
+        return sendWhatsAppMessage(
+          from,
+          "Mohon masukkan *Nama* Anda terlebih dahulu (minimal 2 huruf, contoh: *Budi* atau *Siti*)."
+        );
+      }
+
+      await upsertMerchantCustomer(stickyMerchant.id, from, {
+        name: parsedName.name,
+      });
+
+      return resolveTableStepAndOpenMenu(
+        from,
+        stickyMerchant,
+        parsedName.name,
+        session,
+        { refreshStoreExpiry: true }
+      );
+    }
+
+    // 5. Customer Onboarding Step 2: Awaiting Table Number (when Table System = ON)
+    if (session?.onboardingStep === "AWAITING_TABLE" && stickyMerchant) {
+      const parsedTable = parseTableNumberInput(body);
+      if (!parsedTable.valid || !parsedTable.tableNumber) {
+        return sendWhatsAppMessage(
+          from,
+          "Mohon masukkan *Nomor Meja* yang valid (contoh: *5* atau *A2*)."
+        );
+      }
+
+      const customerName = session.customerName || "Pelanggan";
+      await upsertMerchantCustomer(stickyMerchant.id, from, {
+        name: customerName,
+        tableNumber: parsedTable.tableNumber,
+      });
+
+      const updated = await updateCustomerOnboardingState(
+        from,
+        stickyMerchant.id,
+        {
+          onboardingStep: "READY",
+          customerName,
+          tableNumber: parsedTable.tableNumber,
+          needsTableRecheck: false,
+        }
+      );
+
+      if (updated.cart.length > 0) {
+        return sendCartReviewCard(
+          from,
+          getStoreDisplayName(stickyMerchant),
+          updated.cart,
+          `Nomor Meja *${parsedTable.tableNumber}* tersimpan. Silakan lanjutkan pesanan Anda.`,
+          { customerName, tableNumber: parsedTable.tableNumber }
+        );
+      }
+
+      return sendMerchantCatalog(from, stickyMerchant, [], {
+        customerName,
+        tableNumber: parsedTable.tableNumber,
+      });
+    }
+
+    // 6. Explicit command to change table number manually
+    if (
+      CHANGE_TABLE_COMMANDS.has(lower) &&
+      session &&
+      stickyMerchant &&
+      stickyMerchant.settings?.isTableSystemActive
+    ) {
+      const customerName = session.customerName || "Pelanggan";
+      await updateCustomerOnboardingState(from, stickyMerchant.id, {
+        onboardingStep: "AWAITING_TABLE",
+        customerName,
+        tableNumber: null,
+        needsTableRecheck: false,
+      });
+      return sendTableNumberPrompt(
+        from,
+        getStoreDisplayName(stickyMerchant),
+        customerName
+      );
+    }
+
+    // 7. Awaiting integer quantity input for the selected product
     if (session?.pendingProductId) {
+      const customerCtx = {
+        customerName: session.customerName,
+        tableNumber: session.tableNumber,
+      };
+
       if (lower === "batal" || lower === "cancel") {
         const updated = await clearPendingProduct(from, session.merchantId);
         if (stickyMerchant) {
@@ -1182,26 +1578,38 @@ async function handleCustomerMessage(from: string, messageData: any) {
               from,
               getStoreDisplayName(stickyMerchant),
               updated.cart,
-              "Penambahan menu dibatalkan."
+              "Penambahan menu dibatalkan.",
+              customerCtx
             );
           }
-          return sendMerchantCatalog(from, stickyMerchant, []);
+          return sendMerchantCatalog(from, stickyMerchant, [], customerCtx);
         }
       }
 
       if (MENU_COMMANDS.has(lower)) {
         const updated = await clearPendingProduct(from, session.merchantId);
         if (stickyMerchant) {
-          return sendMerchantCatalog(from, stickyMerchant, updated?.cart ?? []);
+          return sendMerchantCatalog(
+            from,
+            stickyMerchant,
+            updated?.cart ?? [],
+            customerCtx
+          );
         }
       }
 
-      if (CART_VIEW_COMMANDS.has(lower) && session.cart.length > 0 && stickyMerchant) {
+      if (
+        CART_VIEW_COMMANDS.has(lower) &&
+        session.cart.length > 0 &&
+        stickyMerchant
+      ) {
         const updated = await clearPendingProduct(from, session.merchantId);
         return sendCartReviewCard(
           from,
           getStoreDisplayName(stickyMerchant),
-          updated?.cart ?? session.cart
+          updated?.cart ?? session.cart,
+          undefined,
+          customerCtx
         );
       }
 
@@ -1272,7 +1680,8 @@ async function handleCustomerMessage(from: string, messageData: any) {
             from,
             shopName,
             updated.cart,
-            `${product.name} dihapus dari keranjang.`
+            `${product.name} dihapus dari keranjang.`,
+            customerCtx
           );
         }
 
@@ -1281,7 +1690,7 @@ async function handleCustomerMessage(from: string, messageData: any) {
           `*${product.name}* dihapus. Keranjang Anda sekarang kosong.`
         );
         if (stickyMerchant) {
-          return sendMerchantCatalog(from, stickyMerchant, []);
+          return sendMerchantCatalog(from, stickyMerchant, [], customerCtx);
         }
         return true;
       }
@@ -1298,19 +1707,31 @@ async function handleCustomerMessage(from: string, messageData: any) {
         ? `Jumlah ${product.name} diperbarui menjadi ${qtyInput.quantity}x.`
         : `${product.name} (${qtyInput.quantity}x) ditambahkan ke keranjang.`;
 
-      return sendCartReviewCard(from, shopName, updated.cart, actionNote);
+      return sendCartReviewCard(
+        from,
+        shopName,
+        updated.cart,
+        actionNote,
+        customerCtx
+      );
     }
 
-    // 4. Cart management commands when customer has items in cart
+    // 8. Cart management commands when customer has items in cart
     if (session && stickyMerchant && session.cart.length > 0) {
       const shopName = getStoreDisplayName(stickyMerchant);
+      const customerCtx = {
+        customerName: session.customerName,
+        tableNumber: session.tableNumber,
+      };
 
       const removeMatch = body.match(/^hapus\s+(\d+)$/i);
       if (removeMatch) {
         const itemNumber = Number.parseInt(removeMatch[1], 10);
         if (itemNumber >= 1 && itemNumber <= session.cart.length) {
           const removed = session.cart[itemNumber - 1];
-          const remaining = session.cart.filter((_, idx) => idx !== itemNumber - 1);
+          const remaining = session.cart.filter(
+            (_, idx) => idx !== itemNumber - 1
+          );
           await replaceCustomerCart(from, stickyMerchant.id, remaining);
 
           if (remaining.length > 0) {
@@ -1318,7 +1739,8 @@ async function handleCustomerMessage(from: string, messageData: any) {
               from,
               shopName,
               remaining,
-              `${removed.name} dihapus dari keranjang.`
+              `${removed.name} dihapus dari keranjang.`,
+              customerCtx
             );
           }
 
@@ -1326,7 +1748,7 @@ async function handleCustomerMessage(from: string, messageData: any) {
             from,
             `*${removed.name}* dihapus. Keranjang Anda sekarang kosong.`
           );
-          return sendMerchantCatalog(from, stickyMerchant, []);
+          return sendMerchantCatalog(from, stickyMerchant, [], customerCtx);
         }
 
         return sendWhatsAppMessage(
@@ -1340,7 +1762,13 @@ async function handleCustomerMessage(from: string, messageData: any) {
       }
 
       if (CART_VIEW_COMMANDS.has(lower)) {
-        return sendCartReviewCard(from, shopName, session.cart);
+        return sendCartReviewCard(
+          from,
+          shopName,
+          session.cart,
+          undefined,
+          customerCtx
+        );
       }
 
       if (CLEAR_CART_COMMANDS.has(lower)) {
@@ -1349,25 +1777,30 @@ async function handleCustomerMessage(from: string, messageData: any) {
           from,
           "Pesanan di keranjang berhasil dibatalkan. Silakan pilih menu kembali jika ingin memesan."
         );
-        return sendMerchantCatalog(from, stickyMerchant, []);
+        return sendMerchantCatalog(from, stickyMerchant, [], customerCtx);
       }
 
-      // Any other text ("beli", "menu", "tambah", "halo", etc.) opens this store's menu with cart summary
-      return sendMerchantCatalog(from, stickyMerchant, session.cart);
+      return sendMerchantCatalog(
+        from,
+        stickyMerchant,
+        session.cart,
+        customerCtx
+      );
     }
 
-    // 5. Active 1-hour sticky store session (empty cart) -> reopen this store's menu on any text ("beli", etc.)
+    // 9. Active 1-hour sticky store session (empty cart) -> validate table condition & open menu
     if (stickyMerchant) {
-      return sendMerchantCatalog(from, stickyMerchant, []);
+      return beginOrResumeStoreSession(from, stickyMerchant);
     }
 
-    // 6. Only 1 active merchant -> jump straight to catalog without extra tap
+    // 10. Only 1 active merchant -> start onboarding directly without extra store tap
     if (activeMerchants.length === 1) {
-      await setActiveCustomerStore(from, activeMerchants[0].id);
-      return sendMerchantCatalog(from, activeMerchants[0], []);
+      return beginOrResumeStoreSession(from, activeMerchants[0], {
+        refreshStoreExpiry: true,
+      });
     }
 
-    // 7. Multiple active merchants & no active store session -> show interactive store picker
+    // 11. Multiple active merchants & no active store session -> show interactive store picker
     return sendStoreSelector(from, activeMerchants);
   }
 
@@ -1395,7 +1828,15 @@ async function handleCustomerMessage(from: string, messageData: any) {
         );
       }
 
-      return sendMerchantCatalog(from, merchant, updated?.cart ?? session.cart);
+      return sendMerchantCatalog(
+        from,
+        merchant,
+        updated?.cart ?? session.cart,
+        {
+          customerName: updated?.customerName ?? session.customerName,
+          tableNumber: updated?.tableNumber ?? session.tableNumber,
+        }
+      );
     }
 
     if (buttonId === "CART_CHECKOUT") {
@@ -1421,12 +1862,12 @@ async function handleCustomerMessage(from: string, messageData: any) {
 
       await clearCustomerCart(from, session.merchantId);
       const merchant = await loadMerchantWithActiveProducts(session.merchantId);
-      await sendWhatsAppMessage(
-        from,
-        "Keranjang pesanan berhasil dibatalkan."
-      );
+      await sendWhatsAppMessage(from, "Keranjang pesanan berhasil dibatalkan.");
       if (merchant && merchant.products.length > 0) {
-        return sendMerchantCatalog(from, merchant, []);
+        return sendMerchantCatalog(from, merchant, [], {
+          customerName: session.customerName,
+          tableNumber: session.tableNumber,
+        });
       }
       return true;
     }
@@ -1441,7 +1882,7 @@ async function handleCustomerMessage(from: string, messageData: any) {
       if (session?.merchantId) {
         const merchant = await loadMerchantWithActiveProducts(session.merchantId);
         if (merchant && merchant.products.length > 0) {
-          return sendMerchantCatalog(from, merchant, session.cart);
+          return beginOrResumeStoreSession(from, merchant);
         }
       }
       return true;
@@ -1465,13 +1906,14 @@ async function handleCustomerMessage(from: string, messageData: any) {
         );
       }
 
-      const updatedSession = await setActiveCustomerStore(from, merchant.id);
-      return sendMerchantCatalog(from, merchant, updatedSession.cart);
+      return beginOrResumeStoreSession(from, merchant, {
+        refreshStoreExpiry: true,
+      });
     }
 
     if (selectedId.startsWith("BACK_TO_MENU_")) {
       const merchantId = selectedId.replace("BACK_TO_MENU_", "");
-      const updated = await clearPendingProduct(from, merchantId);
+      await clearPendingProduct(from, merchantId);
       const merchant = await loadMerchantWithActiveProducts(merchantId);
 
       if (!merchant || merchant.products.length === 0) {
@@ -1481,14 +1923,25 @@ async function handleCustomerMessage(from: string, messageData: any) {
         );
       }
 
-      return sendMerchantCatalog(from, merchant, updated?.cart ?? []);
+      return beginOrResumeStoreSession(from, merchant);
     }
 
     if (selectedId.startsWith("ORDER_PRODUCT_")) {
       const productId = selectedId.replace("ORDER_PRODUCT_", "");
       const product = await prisma.product.findUnique({
         where: { id: productId },
-        include: { user: true },
+        include: {
+          user: {
+            include: {
+              settings: true,
+              products: {
+                where: { active: true },
+                take: 10,
+                orderBy: { createdAt: "desc" },
+              },
+            },
+          },
+        },
       });
 
       if (!product || !product.active) {
@@ -1496,6 +1949,25 @@ async function handleCustomerMessage(from: string, messageData: any) {
           from,
           "Maaf, produk tidak ditemukan atau sudah tidak tersedia."
         );
+      }
+
+      // Guard: enforce Name & conditional Table Number before adding products
+      const session = await getCustomerWaSession(from);
+      const isTableSystemActive = Boolean(
+        product.user.settings?.isTableSystemActive
+      );
+      const onboardingIncomplete =
+        !session ||
+        session.merchantId !== product.userId ||
+        !session.customerName ||
+        session.onboardingStep !== "READY" ||
+        (isTableSystemActive &&
+          (!session.tableNumber || session.needsTableRecheck));
+
+      if (onboardingIncomplete) {
+        return beginOrResumeStoreSession(from, product.user, {
+          refreshStoreExpiry: true,
+        });
       }
 
       const updatedSession = await setPendingProductForQuantity(
@@ -1534,7 +2006,18 @@ async function handleCustomerMessage(from: string, messageData: any) {
 
       const product = await prisma.product.findUnique({
         where: { id: productId },
-        include: { user: true },
+        include: {
+          user: {
+            include: {
+              settings: true,
+              products: {
+                where: { active: true },
+                take: 10,
+                orderBy: { createdAt: "desc" },
+              },
+            },
+          },
+        },
       });
 
       if (!product || !product.active) {
@@ -1543,6 +2026,23 @@ async function handleCustomerMessage(from: string, messageData: any) {
           from,
           "Maaf, produk tidak ditemukan atau sudah tidak tersedia."
         );
+      }
+
+      const session = await getCustomerWaSession(from);
+      const isTableSystemActive = Boolean(
+        product.user.settings?.isTableSystemActive
+      );
+      if (
+        !session ||
+        session.merchantId !== product.userId ||
+        !session.customerName ||
+        session.onboardingStep !== "READY" ||
+        (isTableSystemActive &&
+          (!session.tableNumber || session.needsTableRecheck))
+      ) {
+        return beginOrResumeStoreSession(from, product.user, {
+          refreshStoreExpiry: true,
+        });
       }
 
       const updated = await upsertCustomerCartItem(from, product.userId, {
@@ -1556,7 +2056,11 @@ async function handleCustomerMessage(from: string, messageData: any) {
         from,
         getStoreDisplayName(product.user),
         updated.cart,
-        `${product.name} (${quantity}x) ditambahkan ke keranjang.`
+        `${product.name} (${quantity}x) ditambahkan ke keranjang.`,
+        {
+          customerName: updated.customerName,
+          tableNumber: updated.tableNumber,
+        }
       );
     }
   }

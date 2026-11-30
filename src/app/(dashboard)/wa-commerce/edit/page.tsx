@@ -29,6 +29,7 @@ import {
   Phone,
   QrCode,
   Save,
+  UtensilsCrossed,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -53,6 +54,7 @@ export default function EditBusinessPage() {
   const [vaFlatFee, setVaFlatFee] = useState("4000");
   const [cogsThresholdPercent, setCogsThresholdPercent] = useState("5");
   const [weeklyReportEnabled, setWeeklyReportEnabled] = useState(true);
+  const [isTableSystemActive, setIsTableSystemActive] = useState(false);
 
   useEffect(() => {
     const loadBusinessSettings = async () => {
@@ -79,6 +81,7 @@ export default function EditBusinessPage() {
           String(Number(((data.cogsAlertThreshold ?? 0.05) * 100).toFixed(2)))
         );
         setWeeklyReportEnabled(data.weeklyReportEnabled ?? true);
+        setIsTableSystemActive(Boolean(data.isTableSystemActive));
       } catch (err) {
         setBizError(
           err instanceof Error
@@ -131,6 +134,7 @@ export default function EditBusinessPage() {
           vaFlatFee: Math.round(vaNum),
           cogsAlertThreshold: Number((cogsNum / 100).toFixed(6)),
           weeklyReportEnabled,
+          isTableSystemActive,
         }),
       });
 
@@ -153,6 +157,7 @@ export default function EditBusinessPage() {
         String(Number(((payload.cogsAlertThreshold ?? 0.05) * 100).toFixed(2)))
       );
       setWeeklyReportEnabled(Boolean(payload.weeklyReportEnabled));
+      setIsTableSystemActive(Boolean(payload.isTableSystemActive));
 
       toast.success(
         "Pengaturan bisnis, MDR, dan Weekly Advisor berhasil disimpan."
@@ -445,6 +450,42 @@ export default function EditBusinessPage() {
                         aria-label="Aktifkan ringkasan mingguan WhatsApp"
                       />
                     </div>
+                  </div>
+
+                  {/* Table System (Sistem Meja) Toggle */}
+                  <div className="flex items-center justify-between gap-4 rounded-xl border border-border/60 bg-muted/30 p-4">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <UtensilsCrossed className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                        <Label
+                          htmlFor="table-system-toggle"
+                          className="text-base font-medium cursor-pointer"
+                        >
+                          Sistem Meja (Table System)
+                        </Label>
+                        <Badge
+                          variant="outline"
+                          className={
+                            isTableSystemActive
+                              ? "text-xs font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/25"
+                              : "text-xs font-medium bg-muted text-muted-foreground border-border"
+                          }
+                        >
+                          {isTableSystemActive ? "ON" : "OFF"}
+                        </Badge>
+                      </div>
+                      <p className="text-sm text-muted-foreground">
+                        Jika aktif, bot WhatsApp meminta nomor meja pelanggan
+                        sebelum memesan. Repeat order yang sudah lunas dalam 1
+                        jam terakhir otomatis menggunakan nomor meja sebelumnya.
+                      </p>
+                    </div>
+                    <Switch
+                      id="table-system-toggle"
+                      checked={isTableSystemActive}
+                      onCheckedChange={setIsTableSystemActive}
+                      aria-label="Aktifkan Sistem Meja"
+                    />
                   </div>
                 </div>
 
