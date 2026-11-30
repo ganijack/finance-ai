@@ -1,121 +1,230 @@
-import Link from "next/link";
-import { LandingFooter } from "@/components/landing/footer";
-import { LandingNavbar } from "@/components/landing/navbar";
+"use client";
 
-const guides = [
-  {
-    id: "merchant",
-    role: "Merchant",
-    title: "Kelola toko & pembukuan",
-    steps: [
-      {
-        title: "Siapkan toko di WA Commerce",
-        body: "Buka Edit Usaha dan simpan nomor WhatsApp bisnis Anda. Tambahkan produk beserta harganya, lalu bagikan tautan atau QR toko ke pelanggan.",
-      },
-      {
-        title: "Catat belanja lewat chat",
-        body: "Kirim foto struk, pesan suara, atau teks seperti “Beli susu untuk kedai 60 ribu”. Periksa draf, pilih Edit Data jika perlu, lalu tekan Konfirmasi & Simpan.",
-      },
-      {
-        title: "Cek hasil penjualan",
-        body: "Buka tab Pesanan untuk melihat nilai penjualan, biaya pembayaran (MDR), dan hasil bersih tiap pesanan lunas. Di Laporan, pilih Usaha atau Pribadi untuk melihat laba rugi dan arus kas masing-masing.",
-      },
-    ],
-  },
-  {
-    id: "customer",
-    role: "Customer",
-    title: "Pesan lewat WhatsApp",
-    steps: [
-      {
-        title: "Buka toko",
-        body: "Pindai QR atau buka tautan dari penjual, lalu kirim pesan toko yang sudah terisi. Masukkan nama dan nomor meja jika diminta.",
-      },
-      {
-        title: "Isi keranjang",
-        body: "Pilih produk dan ketik jumlahnya. Tekan Tambah Menu untuk memesan produk lain. Ketik keranjang untuk mengecek isi pesanan, atau hapus 1 untuk menghapus item pertama.",
-      },
-      {
-        title: "Bayar dan simpan struk",
-        body: "Cek totalnya, lalu pilih Fix & Bayar. Buka tautan pembayaran dan pilih QRIS, virtual account, atau e-wallet yang tersedia. Setelah pembayaran terverifikasi, struk LUNAS masuk ke chat Anda.",
-      },
-    ],
-  },
-];
+import Link from "next/link";
+import { LandingNavbar } from "@/components/landing/navbar";
+import { LandingFooter } from "@/components/landing/footer";
+import { Button } from "@/components/ui/button";
+import { motion } from "framer-motion";
+import { MessageSquareText, BarChart3, ScanLine, Send, Coffee } from "lucide-react";
+
+const springTransition = {
+  type: "spring" as const,
+  bounce: 0,
+  duration: 0.45,
+};
 
 export default function HowItWorksPage() {
   return (
-    <div className="flex min-h-dvh flex-col bg-background text-foreground">
+    <div className="min-h-dvh bg-background text-foreground flex flex-col selection:bg-blue-500/20">
       <LandingNavbar />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-5 pb-16 pt-36 sm:px-8 lg:pb-24">
-        <header className="mb-9 sm:mb-12">
-          <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">
-            Cara kerja FinanceAI
-          </h1>
-          <nav aria-label="Pilih panduan" className="mt-4 flex flex-wrap gap-x-6">
-            {guides.map((guide) => (
-              <a
-                key={guide.id}
-                href={`#${guide.id}`}
-                className="inline-flex min-h-11 items-center rounded-sm font-medium text-blue-700 underline decoration-blue-300 underline-offset-4 focus-visible:outline-2 dark:text-blue-400"
-              >
-                Panduan {guide.role}
-              </a>
-            ))}
-          </nav>
-        </header>
+      <main className="flex-1 pt-28 pb-16 sm:pt-32 sm:pb-24 overflow-hidden">
+        {/* Hero Section */}
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center mb-16 sm:mb-24">
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={springTransition}
+          >
+            <h1 className="text-3xl sm:text-5xl lg:text-6xl font-bold tracking-tight mb-5">
+              Cara Kerja <span className="text-blue-600 dark:text-blue-400">FinanceAI</span>
+            </h1>
+            <p className="text-base sm:text-lg text-muted-foreground max-w-2xl mx-auto leading-relaxed">
+              Pencatatan keuangan bisnis dan pesanan WhatsApp dirancang praktis.
+              Cukup kirim pesan atau unggah foto struk, dan sistem merangkum semuanya ke laporan Anda.
+            </p>
+          </motion.div>
+        </div>
 
-        <div className="grid items-start gap-12 md:grid-cols-2 md:gap-10 lg:gap-16">
-          {guides.map((guide) => (
-            <section
-              key={guide.id}
-              id={guide.id}
-              aria-labelledby={`${guide.id}-title`}
-              className="scroll-mt-32 border-t border-border pt-5"
+        {/* Feature 1: Natural Text Input */}
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-20 sm:mb-28">
+          <div className="grid lg:grid-cols-2 gap-10 lg:gap-20 items-center">
+            <motion.div
+              initial={{ opacity: 0, y: 16 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={springTransition}
             >
-              <h2 id={`${guide.id}-title`} className="text-2xl font-semibold tracking-tight">
-                <span className="mb-1 block text-sm font-semibold text-blue-700 dark:text-blue-400">
-                  {guide.role}
-                </span>
-                {guide.title}
-              </h2>
-              <ol className="mt-7 list-decimal space-y-5 pl-6 marker:font-semibold marker:text-muted-foreground">
-                {guide.steps.map((step) => (
-                  <li key={step.title} className="pl-1">
-                    <h3 className="font-semibold">{step.title}</h3>
-                    <p className="mt-1 leading-relaxed text-muted-foreground">{step.body}</p>
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 mb-5">
+                <MessageSquareText className="h-6 w-6" />
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-bold mb-4">1. Catat dengan Kalimat Biasa</h2>
+              <p className="text-muted-foreground text-base sm:text-lg mb-6 leading-relaxed">
+                Tidak perlu mengisi banyak kolom formulir. Cukup tuliskan pengeluaran atau pemasukan dengan bahasa sehari-hari, lalu periksa hasil kategorisasi sebelum disimpan.
+              </p>
+              <ul className="space-y-3">
+                {[
+                  "Mendukung bahasa Indonesia maupun Inggris sehari-hari",
+                  "Mendeteksi nominal, tanggal, dan kategori secara otomatis",
+                  "Dapat mencatat beberapa transaksi sekaligus dalam satu kalimat",
+                ].map((item, i) => (
+                  <li key={i} className="flex items-center gap-3 text-sm font-medium">
+                    <div className="h-1.5 w-1.5 rounded-full bg-blue-600 shrink-0" />
+                    {item}
                   </li>
                 ))}
-              </ol>
-              {guide.id === "merchant" && (
-                <div className="mt-6">
-                  <details className="border-y border-border">
-                    <summary className="cursor-pointer py-3 font-medium focus-visible:outline-2">
-                      Tagihan, peringatan harga &amp; laporan mingguan
-                    </summary>
-                    <dl className="space-y-3 pb-4 text-sm leading-relaxed">
-                      <div>
-                        <dt className="font-semibold">Tagih pelanggan langsung</dt>
-                        <dd>Ketik <strong>tagih</strong> diikuti nomor pelanggan, nominal, dan nama pesanan di chat bot untuk membuat tautan pembayaran.</dd>
-                      </div>
-                      <div>
-                        <dt className="font-semibold">Pantau harga bahan</dt>
-                        <dd>Atur ambang kenaikan di Edit Usaha. Cek peringatan di Beranda saat harga satuan bahan naik mencapai ambang itu.</dd>
-                      </div>
-                      <div>
-                        <dt className="font-semibold">Tanya keuangan lewat WhatsApp</dt>
-                        <dd>Ketik “Berapa pengeluaran hari ini?” atau kirim <strong>advisor</strong> untuk ringkasan dan saran mingguan. Untuk menyimpan laporan, pilih Export CSV atau Cetak / PDF di halaman Laporan.</dd>
-                      </div>
-                    </dl>
-                  </details>
-                  <Link href="/register" className="mt-5 inline-flex min-h-11 items-center rounded-lg bg-blue-700 px-5 font-medium text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-4">
-                    Daftar sebagai merchant
-                  </Link>
+              </ul>
+            </motion.div>
+
+            {/* CSS Mockup for Input */}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.97 }}
+              whileInView={{ opacity: 1, scale: 1 }}
+              viewport={{ once: true }}
+              transition={{ ...springTransition, delay: 0.08 }}
+              className="relative rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-md"
+            >
+              <div className="space-y-4">
+                <div className="flex justify-end">
+                  <div className="bg-blue-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 max-w-[85%] shadow-xs">
+                    <p className="text-sm">Makan siang di warteg tadi habis 35rb</p>
+                  </div>
                 </div>
-              )}
-            </section>
-          ))}
+                <div className="flex justify-start">
+                  <div className="bg-muted rounded-2xl rounded-tl-sm px-4 py-3 max-w-[85%] border border-border shadow-xs">
+                    <p className="text-sm font-medium text-foreground mb-1.5">Transaksi Terbaca</p>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <span className="inline-flex items-center gap-1 bg-background px-2 py-1 rounded-md border border-border">
+                        <Coffee className="h-3 w-3 text-amber-500" /> Makanan &amp; Minuman
+                      </span>
+                      <span className="font-mono text-foreground font-semibold tabular-nums">Rp 35.000</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-6 flex items-center gap-2 bg-background border border-border rounded-full p-2 pl-4">
+                  <p className="text-sm text-muted-foreground flex-1 truncate">Ketik pengeluaran Anda...</p>
+                  <div className="h-8 w-8 rounded-full bg-blue-600 flex items-center justify-center shrink-0">
+                    <Send className="h-4 w-4 text-white ml-0.5" />
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        </div>
+
+        {/* Feature 2: Receipt Scanner */}
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-20 sm:mb-28">
+          <div className="grid lg:grid-cols-2 gap-10 lg:gap-20 items-center">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.97 }}
+              whileInView={{ opacity: 1, scale: 1 }}
+              viewport={{ once: true }}
+              transition={{ ...springTransition, delay: 0.08 }}
+              className="relative rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-md order-2 lg:order-1"
+            >
+              <div className="relative aspect-[3/4] max-w-[320px] mx-auto bg-background rounded-xl border border-border overflow-hidden flex items-center justify-center group">
+                <img
+                  src="/struk.jpg"
+                  alt="Contoh struk belanja yang dipindai"
+                  className="absolute inset-0 w-full h-full object-cover object-top opacity-90"
+                />
+                <div className="absolute inset-0 bg-emerald-500/5 pointer-events-none" />
+                <motion.div
+                  className="absolute left-0 right-0 h-0.5 bg-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.7)]"
+                  animate={{ top: ["5%", "95%", "5%"] }}
+                  transition={{ duration: 3.5, repeat: Infinity, ease: "easeInOut" }}
+                />
+              </div>
+            </motion.div>
+
+            <motion.div
+              initial={{ opacity: 0, y: 16 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={springTransition}
+              className="order-1 lg:order-2"
+            >
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 mb-5">
+                <ScanLine className="h-6 w-6" />
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-bold mb-4">2. Pindai Foto Struk Belanja</h2>
+              <p className="text-muted-foreground text-base sm:text-lg mb-6 leading-relaxed">
+                Punya struk belanja fisik? Ambil foto atau unggah gambarnya. Sistem akan membaca nama toko, tanggal, daftar barang, dan total harga untuk langsung Anda tinjau.
+              </p>
+              <ul className="space-y-3">
+                {[
+                  "Mendukung format foto JPG, PNG, maupun dokumen PDF",
+                  "Mengekstrak rincian per item beserta total belanja",
+                  "Dilengkapi halaman tinjauan sebelum disimpan ke pembukuan",
+                ].map((item, i) => (
+                  <li key={i} className="flex items-center gap-3 text-sm font-medium">
+                    <div className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </motion.div>
+          </div>
+        </div>
+
+        {/* Feature 3: Automated Dashboard */}
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="grid lg:grid-cols-2 gap-10 lg:gap-20 items-center">
+            <motion.div
+              initial={{ opacity: 0, y: 16 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={springTransition}
+            >
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 mb-5">
+                <BarChart3 className="h-6 w-6" />
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-bold mb-4">3. Laporan &amp; Analisis Otomatis</h2>
+              <p className="text-muted-foreground text-base sm:text-lg mb-6 leading-relaxed">
+                Seluruh transaksi dari input teks, pindaian struk, maupun pesanan WhatsApp yang lunas langsung tersusun dalam grafik arus kas dan distribusi kategori.
+              </p>
+              <ul className="space-y-3 mb-8">
+                {[
+                  "Rekap pemasukan, pengeluaran, dan saldo bersih harian hingga tahunan",
+                  "Ekspor laporan ke format Excel, PDF, CSV, atau JSON",
+                  "Ringkasan kesehatan arus kas dan rekomendasi penghematan",
+                ].map((item, i) => (
+                  <li key={i} className="flex items-center gap-3 text-sm font-medium">
+                    <div className="h-1.5 w-1.5 rounded-full bg-blue-600 shrink-0" />
+                    {item}
+                  </li>
+                ))}
+              </ul>
+              <Button size="lg" asChild className="bg-blue-600 hover:bg-blue-700 text-white font-medium h-11 px-6">
+                <Link href="/register">Mulai Gunakan FinanceAI</Link>
+              </Button>
+            </motion.div>
+
+            {/* CSS Mockup for Dashboard */}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.97 }}
+              whileInView={{ opacity: 1, scale: 1 }}
+              viewport={{ once: true }}
+              transition={{ ...springTransition, delay: 0.08 }}
+              className="relative rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-md"
+            >
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="bg-background border border-border rounded-xl p-4">
+                    <p className="text-xs text-muted-foreground mb-1">Total Pengeluaran</p>
+                    <p className="text-lg sm:text-xl font-bold tabular-nums">Rp 3.500.000</p>
+                  </div>
+                  <div className="bg-background border border-border rounded-xl p-4">
+                    <p className="text-xs text-muted-foreground mb-1">Estimasi Akhir Bulan</p>
+                    <p className="text-lg sm:text-xl font-bold text-blue-600 dark:text-blue-400 tabular-nums">Rp 4.200.000</p>
+                  </div>
+                </div>
+
+                <div className="bg-background border border-border rounded-xl p-4 h-32 flex items-end gap-2 justify-between">
+                  {[40, 60, 45, 80, 55, 90, 70].map((h, i) => (
+                    <div key={i} className="w-full rounded-t-md bg-blue-600/70" style={{ height: `${h}%` }} />
+                  ))}
+                </div>
+
+                <div className="bg-muted/50 border border-border rounded-xl p-3 flex items-start gap-3">
+                  <BarChart3 className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    <strong className="text-foreground">Catatan Arus Kas:</strong> Biaya operasional minggu ini meningkat 15%. Pastikan rekap pengeluaran bahan baku sudah tercatat lengkap.
+                  </p>
+                </div>
+              </div>
+            </motion.div>
+          </div>
         </div>
       </main>
 
