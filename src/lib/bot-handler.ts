@@ -1350,11 +1350,7 @@ async function checkoutCustomerCart(
   // Empty cart & trigger 1-hour PAID table check on next order while keeping sticky store session
   await clearCustomerCart(from, merchant.id, { requireTableRecheck: true });
 
-  const merchantSettings = await prisma.userSettings.findUnique({
-    where: { userId: product.userId },
-    select: { timezone: true },
-  });
-  const merchantTz = resolveUserTimezone(merchantSettings?.timezone);
+  const merchantTz = resolveUserTimezone(merchant.settings?.timezone);
   const merchantTzLabel = getTimezoneShortLabel(merchantTz);
 
   const expiredAt = new Date(Date.now() + 30 * 60 * 1000);
