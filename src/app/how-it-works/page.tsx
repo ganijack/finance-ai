@@ -6,7 +6,7 @@ import { LandingNavbar } from "@/components/landing/navbar";
 import { LandingFooter } from "@/components/landing/footer";
 import { Button } from "@/components/ui/button";
 import { motion } from "framer-motion";
-import { MessageSquareText, BarChart3, Mic, ScanLine, Send, Coffee } from "lucide-react";
+import { MessageSquareText, BarChart3, Mic, ScanLine } from "lucide-react";
 
 const springTransition = {
   type: "spring" as const,
@@ -67,39 +67,14 @@ export default function HowItWorksPage() {
               </ul>
             </motion.div>
 
-            {/* CSS Mockup for Input */}
-            <motion.div
-              initial={{ opacity: 0, scale: 0.97 }}
-              whileInView={{ opacity: 1, scale: 1 }}
-              viewport={{ once: true }}
-              transition={{ ...springTransition, delay: 0.08 }}
-              className="relative rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-md"
-            >
-              <div className="space-y-4">
-                <div className="flex justify-end">
-                  <div className="bg-blue-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 max-w-[85%] shadow-xs">
-                    <p className="text-sm">Beli biji kopi untuk kedai 35rb</p>
-                  </div>
-                </div>
-                <div className="flex justify-start">
-                  <div className="bg-muted rounded-2xl rounded-tl-sm px-4 py-3 max-w-[85%] border border-border shadow-xs">
-                    <p className="text-sm font-medium text-foreground mb-1.5">Transaksi Terbaca</p>
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      <span className="inline-flex items-center gap-1 bg-background px-2 py-1 rounded-md border border-border">
-                        <Coffee className="h-3 w-3 text-amber-500" /> Makanan &amp; Minuman
-                      </span>
-                      <span className="font-mono text-foreground font-semibold tabular-nums">Rp 35.000</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="mt-6 flex items-center gap-2 bg-background border border-border rounded-full p-2 pl-4">
-                  <p className="text-sm text-muted-foreground flex-1 truncate">Ketik pengeluaran Anda...</p>
-                  <div className="h-8 w-8 rounded-full bg-blue-600 flex items-center justify-center shrink-0">
-                    <Send className="h-4 w-4 text-white ml-0.5" />
-                  </div>
-                </div>
-              </div>
-            </motion.div>
+            <Image
+              src="/merchant-text-preview.jpg"
+              width={1948}
+              height={2560}
+              sizes="(max-width: 448px) 92vw, 416px"
+              alt="Chat WhatsApp memisahkan kopi dan gula sebagai HPP serta nasi padang sebagai pengeluaran pribadi, dengan total Rp30.000."
+              className="mx-auto h-auto w-full max-w-[416px] rounded-2xl border border-border"
+            />
           </div>
         </div>
 
@@ -169,15 +144,14 @@ export default function HowItWorksPage() {
                 Kirim pesan suara ke bot FinanceAI dari nomor WhatsApp bisnis Anda. Periksa nominal dan kategori pada draf balasan. Pilih <strong>Edit Data</strong> untuk mengoreksi atau <strong>Konfirmasi &amp; Simpan</strong> untuk membukukannya.
               </p>
             </div>
-            <figure className="overflow-hidden rounded-2xl border border-border bg-card">
-              <Image src="/merchant-voice-note.webp" width={1200} height={900}
-                sizes="(min-width: 1280px) 568px, (min-width: 1024px) 46vw, 100vw"
-                alt="Pemilik kedai merekam pesan suara di ponsel setelah menerima susu."
-                className="h-auto w-full" />
-              <figcaption className="px-5 py-4 text-sm leading-relaxed">
-                Contoh pesan suara: “Tadi beli susu dua liter buat kedai, total enam puluh ribu.”
-              </figcaption>
-            </figure>
+            <Image
+              src="/merchant-voice-preview.jpg"
+              width={1216}
+              height={2043}
+              sizes="(max-width: 448px) 92vw, 416px"
+              alt="Chat WhatsApp menampilkan transkrip pesan suara dan draf belanja buku menggambar, pensil, serta krayon dengan total Rp24.000 sebelum dikonfirmasi."
+              className="mx-auto h-auto w-full max-w-[416px] rounded-2xl border border-border"
+            />
           </div>
         </section>
 
