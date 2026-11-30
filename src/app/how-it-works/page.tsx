@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { LandingNavbar } from "@/components/landing/navbar";
 import { LandingFooter } from "@/components/landing/footer";
 import { Button } from "@/components/ui/button";
 import { motion } from "framer-motion";
-import { MessageSquareText, BarChart3, ScanLine, Send, Coffee } from "lucide-react";
+import { MessageSquareText, BarChart3, Mic, ScanLine, Send, Coffee } from "lucide-react";
 
 const springTransition = {
   type: "spring" as const,
@@ -77,7 +78,7 @@ export default function HowItWorksPage() {
               <div className="space-y-4">
                 <div className="flex justify-end">
                   <div className="bg-blue-600 text-white rounded-2xl rounded-tr-sm px-4 py-3 max-w-[85%] shadow-xs">
-                    <p className="text-sm">Makan siang di warteg tadi habis 35rb</p>
+                    <p className="text-sm">Beli biji kopi untuk kedai 35rb</p>
                   </div>
                 </div>
                 <div className="flex justify-start">
@@ -137,15 +138,15 @@ export default function HowItWorksPage() {
               <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 mb-5">
                 <ScanLine className="h-6 w-6" />
               </div>
-              <h2 className="text-2xl sm:text-3xl font-bold mb-4">2. Pindai Foto Struk Belanja</h2>
+              <h2 className="text-2xl sm:text-3xl font-bold mb-4">2. Pantau Harga Bahan dari Struk</h2>
               <p className="text-muted-foreground text-base sm:text-lg mb-6 leading-relaxed">
-                Punya struk belanja fisik? Ambil foto atau unggah gambarnya. Sistem akan membaca nama toko, tanggal, daftar barang, dan total harga untuk langsung Anda tinjau.
+                Foto struk belanja bahan, lalu periksa jumlah dan harga tiap item. Untuk pembelian yang dicatat lewat WhatsApp, FinanceAI membandingkan harga satuan bahan dengan pembelian sebelumnya.
               </p>
               <ul className="space-y-3">
                 {[
                   "Mendukung format foto JPG, PNG, maupun dokumen PDF",
                   "Mengekstrak rincian per item beserta total belanja",
-                  "Dilengkapi halaman tinjauan sebelum disimpan ke pembukuan",
+                  "Peringatan muncul di Beranda saat kenaikan harga mencapai ambang yang Anda atur",
                 ].map((item, i) => (
                   <li key={i} className="flex items-center gap-3 text-sm font-medium">
                     <div className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
@@ -157,7 +158,48 @@ export default function HowItWorksPage() {
           </div>
         </div>
 
-        {/* Feature 3: Automated Dashboard */}
+        <section aria-labelledby="pesan-suara" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-20 sm:mb-28">
+          <div className="grid items-center gap-8 lg:grid-cols-2 lg:gap-20">
+            <div>
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 mb-5">
+                <Mic aria-hidden="true" className="h-6 w-6" />
+              </div>
+              <h2 id="pesan-suara" className="text-2xl sm:text-3xl font-bold mb-4">3. Catat Belanja Pakai Pesan Suara</h2>
+              <p className="text-muted-foreground text-base sm:text-lg leading-relaxed">
+                Kirim pesan suara ke bot FinanceAI dari nomor WhatsApp bisnis Anda. Periksa nominal dan kategori pada draf balasan. Pilih <strong>Edit Data</strong> untuk mengoreksi atau <strong>Konfirmasi &amp; Simpan</strong> untuk membukukannya.
+              </p>
+            </div>
+            <figure className="overflow-hidden rounded-2xl border border-border bg-card">
+              <Image src="/merchant-voice-note.webp" width={1200} height={900}
+                sizes="(min-width: 1280px) 568px, (min-width: 1024px) 46vw, 100vw"
+                alt="Pemilik kedai merekam pesan suara di ponsel setelah menerima susu."
+                className="h-auto w-full" />
+              <figcaption className="px-5 py-4 text-sm leading-relaxed">
+                Contoh pesan suara: “Tadi beli susu dua liter buat kedai, total enam puluh ribu.”
+              </figcaption>
+            </figure>
+          </div>
+        </section>
+
+        <section aria-labelledby="hasil-penjualan" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-20 sm:mb-28">
+          <div className="grid items-center gap-8 lg:grid-cols-2 lg:gap-20">
+            <div className="lg:order-last">
+              <h2 id="hasil-penjualan" className="text-2xl sm:text-3xl font-bold mb-4">4. Cek Hasil Bersih Pesanan</h2>
+              <p className="text-muted-foreground text-base sm:text-lg leading-relaxed">
+                Buka tab Pesanan di WA Commerce dan pilih pesanan lunas. Cocokkan total pembayaran pelanggan dengan biaya pembayaran (MDR) dan dana bersih yang tercatat.
+              </p>
+            </div>
+            <figure className="rounded-2xl border border-border bg-card p-5 sm:p-6">
+              <figcaption className="mb-4 font-semibold">Contoh pembayaran QRIS</figcaption>
+              <dl className="divide-y divide-border tabular-nums">
+                <div className="flex justify-between gap-3 py-3"><dt>Penjualan kotor</dt><dd>Rp100.000</dd></div>
+                <div className="flex justify-between gap-3 py-3"><dt>MDR (0,7%)</dt><dd>Rp700</dd></div>
+                <div className="flex justify-between gap-3 pt-3 font-semibold"><dt>Dana bersih</dt><dd>Rp99.300</dd></div>
+              </dl>
+            </figure>
+          </div>
+        </section>
+
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid lg:grid-cols-2 gap-10 lg:gap-20 items-center">
             <motion.div
@@ -169,9 +211,9 @@ export default function HowItWorksPage() {
               <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 mb-5">
                 <BarChart3 className="h-6 w-6" />
               </div>
-              <h2 className="text-2xl sm:text-3xl font-bold mb-4">3. Laporan &amp; Analisis Otomatis</h2>
+              <h2 className="text-2xl sm:text-3xl font-bold mb-4">5. Tutup Minggu dengan Laporan</h2>
               <p className="text-muted-foreground text-base sm:text-lg mb-6 leading-relaxed">
-                Seluruh transaksi dari input teks, pindaian struk, maupun pesanan WhatsApp yang lunas langsung tersusun dalam grafik arus kas dan distribusi kategori.
+                Buka Laporan, pilih periode dan filter Usaha untuk melihat laba rugi dan arus kas kedai. Kirim <strong>advisor</strong> lewat WhatsApp untuk meminta ringkasan mingguan.
               </p>
               <ul className="space-y-3 mb-8">
                 {[
