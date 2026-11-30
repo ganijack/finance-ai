@@ -24,6 +24,7 @@ import {
   ArrowLeft,
   BellRing,
   Building2,
+  Clock,
   Loader2,
   Percent,
   Phone,
@@ -32,6 +33,12 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
+import {
+  DEFAULT_USER_TIMEZONE,
+  INDONESIA_TIMEZONES,
+  resolveUserTimezone,
+} from "@/lib/timezone";
 
 function previewNormalizedPhone(raw: string): string {
   const digits = raw.replace(/\D/g, "");
@@ -48,6 +55,7 @@ export default function EditBusinessPage() {
 
   const [businessName, setBusinessName] = useState("");
   const [whatsappPhone, setWhatsappPhone] = useState("");
+  const [timezone, setTimezone] = useState<string>(DEFAULT_USER_TIMEZONE);
   const [savedStoreCode, setSavedStoreCode] = useState("");
   const [qrisMdrPercent, setQrisMdrPercent] = useState("0.7");
   const [ewalletMdrPercent, setEwalletMdrPercent] = useState("2");
@@ -69,6 +77,7 @@ export default function EditBusinessPage() {
 
         setBusinessName(data.businessName || "");
         setWhatsappPhone(data.whatsappPhone || "");
+        setTimezone(resolveUserTimezone(data.timezone));
         setSavedStoreCode(data.storeCode || "");
         setQrisMdrPercent(
           String(Number(((data.qrisMdrRate ?? 0.007) * 100).toFixed(4)))
@@ -129,6 +138,7 @@ export default function EditBusinessPage() {
         body: JSON.stringify({
           businessName: businessName.trim(),
           whatsappPhone: whatsappPhone.trim(),
+          timezone,
           qrisMdrRate: Number((qrisNum / 100).toFixed(6)),
           ewalletMdrRate: Number((ewalletNum / 100).toFixed(6)),
           vaFlatFee: Math.round(vaNum),
@@ -145,6 +155,7 @@ export default function EditBusinessPage() {
 
       setBusinessName(payload.businessName || "");
       setWhatsappPhone(payload.whatsappPhone || "");
+      setTimezone(resolveUserTimezone(payload.timezone));
       setSavedStoreCode(payload.storeCode || "");
       setQrisMdrPercent(
         String(Number(((payload.qrisMdrRate ?? 0.007) * 100).toFixed(4)))
@@ -282,6 +293,48 @@ export default function EditBusinessPage() {
                         "Otomatis dinormalisasi ke format 628... untuk bot WA & laporan mingguan."
                       )}
                     </p>
+                  </div>
+                </div>
+
+                {/* Business Timezone */}
+                <div className="space-y-2.5">
+                  <Label className="flex items-center gap-1.5 text-sm sm:text-base font-medium">
+                    <Clock className="h-4 w-4 text-muted-foreground" />
+                    Zona Waktu Usaha (Rekap Harian &amp; Struk WA)
+                  </Label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {INDONESIA_TIMEZONES.map((tzOption) => {
+                      const isActive = timezone === tzOption.value;
+                      return (
+                        <button
+                          key={tzOption.value}
+                          type="button"
+                          onClick={() => setTimezone(tzOption.value)}
+                          className={cn(
+                            "flex flex-col items-start gap-1 rounded-xl border-2 px-4 py-3 text-left transition-all duration-150 cursor-pointer",
+                            isActive
+                              ? "border-blue-600 bg-blue-600/5"
+                              : "border-border/60 hover:border-border hover:bg-accent/50"
+                          )}
+                        >
+                          <div className="flex items-center justify-between w-full">
+                            <span
+                              className={cn(
+                                "text-sm sm:text-base font-semibold",
+                                isActive
+                                  ? "text-blue-600 dark:text-blue-400"
+                                  : "text-foreground"
+                              )}
+                            >
+                              {tzOption.shortLabel} ({tzOption.offsetLabel})
+                            </span>
+                          </div>
+                          <span className="text-xs text-muted-foreground">
+                            {tzOption.regionHint}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 

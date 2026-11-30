@@ -57,6 +57,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
+import {
+  DEFAULT_USER_TIMEZONE,
+  INDONESIA_TIMEZONES,
+  resolveUserTimezone,
+} from "@/lib/timezone";
 
 export default function SettingsPage() {
   const { user, loading, signOut } = useUser();
@@ -75,6 +80,8 @@ export default function SettingsPage() {
   const [dbFullName, setDbFullName] = useState("");
   const [dbUsername, setDbUsername] = useState("");
   const [dbAvatarUrl, setDbAvatarUrl] = useState("");
+  const [timezone, setTimezone] = useState<string>(DEFAULT_USER_TIMEZONE);
+  const [savingTimezone, setSavingTimezone] = useState(false);
 
   useEffect(() => {
     const loadProfileFallback = async () => {
@@ -85,6 +92,9 @@ export default function SettingsPage() {
         setDbFullName(data.fullName || "");
         setDbUsername(data.username || "");
         setDbAvatarUrl(data.avatarUrl || "");
+        if (data.timezone) {
+          setTimezone(resolveUserTimezone(data.timezone));
+        }
       } catch {
         // Fallback silently to Supabase user_metadata
       }
@@ -92,6 +102,37 @@ export default function SettingsPage() {
 
     loadProfileFallback();
   }, []);
+
+  const handleTimezoneSelect = async (nextTimezone: string) => {
+    if (nextTimezone === timezone || savingTimezone) return;
+    const prevTimezone = timezone;
+    setTimezone(nextTimezone);
+    setSavingTimezone(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ timezone: nextTimezone }),
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload.error || "Gagal menyimpan zona waktu.");
+      }
+      const option = INDONESIA_TIMEZONES.find((item) => item.value === nextTimezone);
+      toast.success(
+        option
+          ? `Zona waktu diubah ke ${option.shortLabel} (${option.offsetLabel}).`
+          : `Zona waktu diubah ke ${nextTimezone}.`
+      );
+    } catch (error) {
+      setTimezone(prevTimezone);
+      toast.error(
+        error instanceof Error ? error.message : "Gagal menyimpan zona waktu."
+      );
+    } finally {
+      setSavingTimezone(false);
+    }
+  };
 
   const themes = [
     { value: "light", labelKey: "settings.light" as const, icon: Sun },
@@ -447,13 +488,51 @@ export default function SettingsPage() {
                 {t("settings.timezone")}
               </CardTitle>
             </CardHeader>
-            <CardContent>
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-base font-medium">Asia/Jakarta</p>
-                  <p className="text-sm text-muted-foreground">GMT+7</p>
-                </div>
+            <CardContent className="space-y-3">
+              <div className="grid grid-cols-3 gap-2.5">
+                {INDONESIA_TIMEZONES.map((tzOption) => {
+                  const isActive = timezone === tzOption.value;
+                  return (
+                    <button
+                      key={tzOption.value}
+                      type="button"
+                      disabled={savingTimezone}
+                      onClick={() => handleTimezoneSelect(tzOption.value)}
+                      className={cn(
+                        "flex flex-col items-center gap-0.5 rounded-xl border-2 p-3 transition-all duration-150 cursor-pointer active:scale-[0.97] disabled:opacity-60",
+                        isActive
+                          ? "border-amber-600 bg-amber-500/10"
+                          : "border-border/60 hover:border-border hover:bg-accent/50"
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "text-sm font-semibold",
+                          isActive
+                            ? "text-amber-700 dark:text-amber-400"
+                            : "text-foreground"
+                        )}
+                      >
+                        {tzOption.shortLabel}
+                      </span>
+                      <span
+                        className={cn(
+                          "text-xs tabular-nums",
+                          isActive
+                            ? "text-amber-700/80 dark:text-amber-400/80"
+                            : "text-muted-foreground"
+                        )}
+                      >
+                        {tzOption.offsetLabel}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
+              <p className="text-xs text-muted-foreground">
+                {INDONESIA_TIMEZONES.find((item) => item.value === timezone)
+                  ?.regionHint || timezone}
+              </p>
             </CardContent>
           </Card>
 

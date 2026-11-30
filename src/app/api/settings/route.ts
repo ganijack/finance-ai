@@ -3,6 +3,11 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
 import { buildStoreCode, buildWhatsAppStoreLink } from "@/lib/store-code";
+import {
+  DEFAULT_USER_TIMEZONE,
+  isValidIanaTimezone,
+  resolveUserTimezone,
+} from "@/lib/timezone";
 
 function normalizeWhatsappPhone(raw: unknown): {
   valid: boolean;
@@ -97,6 +102,7 @@ export async function GET() {
           userId: user.id,
           currency: "IDR",
           theme: "system",
+          timezone: DEFAULT_USER_TIMEZONE,
         },
       });
     }
@@ -111,6 +117,7 @@ export async function GET() {
 
     return NextResponse.json({
       ...settings,
+      timezone: resolveUserTimezone(settings.timezone),
       fullName: dbUser?.name ?? "",
       username: dbUser?.username ?? "",
       avatarUrl: dbUser?.avatarUrl ?? "",
@@ -171,7 +178,14 @@ export async function PUT(request: NextRequest) {
       settingsUpdate.language = language.trim();
     }
     if (typeof timezone === "string" && timezone.trim()) {
-      settingsUpdate.timezone = timezone.trim();
+      const cleanedTz = timezone.trim();
+      if (!isValidIanaTimezone(cleanedTz)) {
+        return NextResponse.json(
+          { error: "Zona waktu tidak valid." },
+          { status: 400 }
+        );
+      }
+      settingsUpdate.timezone = cleanedTz;
     }
 
     if (qrisMdrRate !== undefined) {
@@ -326,6 +340,10 @@ export async function PUT(request: NextRequest) {
         userId: user.id,
         currency: typeof currency === "string" && currency ? currency : "IDR",
         theme: typeof theme === "string" && theme ? theme : "system",
+        timezone:
+          typeof settingsUpdate.timezone === "string"
+            ? settingsUpdate.timezone
+            : DEFAULT_USER_TIMEZONE,
         qrisMdrRate:
           typeof settingsUpdate.qrisMdrRate === "number"
             ? settingsUpdate.qrisMdrRate
@@ -375,6 +393,7 @@ export async function PUT(request: NextRequest) {
 
     return NextResponse.json({
       ...settings,
+      timezone: resolveUserTimezone(settings.timezone),
       fullName: updatedUser?.name ?? "",
       username: updatedUser?.username ?? "",
       avatarUrl: updatedUser?.avatarUrl ?? "",

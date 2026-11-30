@@ -1,5 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import { getDeterministicStatement } from "@/services/ledger";
+import {
+  getLocalDayBoundary,
+  resolveUserTimezone,
+  toLocalDateKey,
+} from "@/lib/timezone";
 import { ai, MODEL_NAME } from "./gemini";
 import type {
   CogsPriceHikeAlert,
@@ -229,52 +234,50 @@ function buildDeterministicFallbackMarkdown(params: {
 export async function generateWeeklyAdvisorReport(
   userId: string
 ): Promise<WeeklyAdvisorReport> {
+  const userRecord = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      businessName: true,
+      name: true,
+      settings: { select: { timezone: true } },
+    },
+  });
+
+  const userTimezone = resolveUserTimezone(userRecord?.settings?.timezone);
   const now = new Date();
-  const currentEnd = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate(),
-    23,
-    59,
-    59,
-    999
+  const todayKey = toLocalDateKey(now, userTimezone);
+  const sixDaysAgoKey = toLocalDateKey(
+    new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000),
+    userTimezone
   );
-  const currentStart = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate() - 6,
-    0,
-    0,
-    0,
-    0
-  );
-  const previousEnd = new Date(currentStart.getTime() - 1);
-  const previousStart = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate() - 13,
-    0,
-    0,
-    0,
-    0
+  const thirteenDaysAgoKey = toLocalDateKey(
+    new Date(now.getTime() - 13 * 24 * 60 * 60 * 1000),
+    userTimezone
   );
 
-  const [userRecord, statement, previousStatement, cogsData] = await Promise.all([
-    prisma.user.findUnique({
-      where: { id: userId },
-      select: { businessName: true, name: true },
-    }),
+  const currentEnd = getLocalDayBoundary(todayKey, "end", userTimezone) ?? now;
+  const currentStart =
+    getLocalDayBoundary(sixDaysAgoKey, "start", userTimezone) ??
+    new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000);
+  const previousEnd = new Date(currentStart.getTime() - 1);
+  const previousStart =
+    getLocalDayBoundary(thirteenDaysAgoKey, "start", userTimezone) ??
+    new Date(now.getTime() - 13 * 24 * 60 * 60 * 1000);
+
+  const [statement, previousStatement, cogsData] = await Promise.all([
     getDeterministicStatement({
       userId,
       startDate: currentStart,
       endDate: currentEnd,
       entityType: "BUSINESS",
+      timezone: userTimezone,
     }),
     getDeterministicStatement({
       userId,
       startDate: previousStart,
       endDate: previousEnd,
       entityType: "BUSINESS",
+      timezone: userTimezone,
     }),
     getRecentCogsAlerts(userId, currentStart),
   ]);
