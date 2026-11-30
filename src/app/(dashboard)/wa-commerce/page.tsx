@@ -36,6 +36,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { StoreQrCode } from "@/components/wa-commerce/store-qr-code";
 import { toast } from "sonner";
 import {
@@ -60,6 +61,8 @@ import {
   Check,
   Store,
   QrCode,
+  UtensilsCrossed,
+  User as UserIcon,
 } from "lucide-react";
 
 type Product = {
@@ -83,6 +86,7 @@ type Order = {
   id: string;
   customerPhone: string;
   customerName: string | null;
+  tableNumber: string | null;
   totalAmount: number;
   status: string;
   paymentLink: string | null;
@@ -364,7 +368,9 @@ export default function WACommercePage() {
   const [businessProfile, setBusinessProfile] = useState({
     businessName: "",
     whatsappPhone: "",
+    isTableSystemActive: false,
   });
+  const [tableSystemSaving, setTableSystemSaving] = useState(false);
   const [profileLoading, setProfileLoading] = useState(true);
   const [profileError, setProfileError] = useState<string | null>(null);
 
@@ -393,6 +399,7 @@ export default function WACommercePage() {
       setBusinessProfile({
         businessName: data.businessName || "",
         whatsappPhone: data.whatsappPhone || "",
+        isTableSystemActive: Boolean(data.isTableSystemActive),
       });
       setStoreInfo({
         businessName: data.businessName || "",
@@ -408,6 +415,47 @@ export default function WACommercePage() {
       setProfileLoading(false);
     }
   }, []);
+
+  const handleToggleTableSystem = async (nextValue: boolean) => {
+    const prevValue = businessProfile.isTableSystemActive;
+    setBusinessProfile((prev) => ({
+      ...prev,
+      isTableSystemActive: nextValue,
+    }));
+    setTableSystemSaving(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isTableSystemActive: nextValue }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Gagal mengubah status Sistem Meja.");
+      }
+      setBusinessProfile((prev) => ({
+        ...prev,
+        isTableSystemActive: Boolean(data.isTableSystemActive),
+      }));
+      toast.success(
+        nextValue
+          ? "Sistem Meja diaktifkan (ON). Bot WA akan meminta nomor meja pelanggan."
+          : "Sistem Meja dinonaktifkan (OFF). Pelanggan langsung masuk ke menu."
+      );
+    } catch (err) {
+      setBusinessProfile((prev) => ({
+        ...prev,
+        isTableSystemActive: prevValue,
+      }));
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Gagal mengubah status Sistem Meja."
+      );
+    } finally {
+      setTableSystemSaving(false);
+    }
+  };
 
   const handleCopyStoreLink = async () => {
     if (!storeInfo?.storeWaLink) return;
@@ -659,6 +707,39 @@ export default function WACommercePage() {
                       {businessProfile.whatsappPhone || "Belum diatur"}
                     </p>
                   </div>
+
+                  {/* Quick Toggle: Sistem Meja (Table System) */}
+                  <div className="rounded-xl border border-border/60 bg-muted/25 p-4 sm:p-5 flex items-center justify-between gap-4 min-w-0">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <UtensilsCrossed className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                        <span className="text-sm sm:text-base font-semibold text-foreground">
+                          Sistem Meja
+                        </span>
+                        <Badge
+                          variant="outline"
+                          className={
+                            businessProfile.isTableSystemActive
+                              ? "text-xs font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/25"
+                              : "text-xs font-medium bg-muted text-muted-foreground border-border"
+                          }
+                        >
+                          {businessProfile.isTableSystemActive ? "ON" : "OFF"}
+                        </Badge>
+                      </div>
+                      <p className="text-xs sm:text-sm text-muted-foreground">
+                        {businessProfile.isTableSystemActive
+                          ? "Bot WA meminta nomor meja sebelum memesan (auto-isi untuk repeat order lunas < 1 jam)."
+                          : "Bot WA melewati pertanyaan nomor meja dan langsung menampilkan menu."}
+                      </p>
+                    </div>
+                    <Switch
+                      checked={businessProfile.isTableSystemActive}
+                      disabled={tableSystemSaving}
+                      onCheckedChange={handleToggleTableSystem}
+                      aria-label="Toggle Sistem Meja"
+                    />
+                  </div>
                 </div>
 
                 {/* Right column: Auto-generated Store QR Code from Link Toko */}
@@ -884,12 +965,32 @@ export default function WACommercePage() {
                             </span>
                             <StatusBadge status={order.status} />
                           </div>
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 text-sm min-w-0">
-                              <Phone className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                              <span className="truncate tabular-nums">
-                                +{order.customerPhone}
-                              </span>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {order.customerName && (
+                                  <span className="inline-flex items-center gap-1 text-sm font-semibold text-foreground truncate">
+                                    <UserIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                                    <span className="truncate">
+                                      {order.customerName}
+                                    </span>
+                                  </span>
+                                )}
+                                {order.tableNumber && (
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[11px] font-medium bg-blue-600/10 text-blue-700 dark:text-blue-400 border-blue-600/20"
+                                  >
+                                    Meja {order.tableNumber}
+                                  </Badge>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 text-xs text-muted-foreground min-w-0">
+                                <Phone className="h-3 w-3 shrink-0" />
+                                <span className="truncate tabular-nums">
+                                  +{order.customerPhone}
+                                </span>
+                              </div>
                             </div>
                             <span className="text-sm font-semibold tabular-nums shrink-0">
                               {formatCurrency(order.totalAmount)}
@@ -989,11 +1090,30 @@ export default function WACommercePage() {
                                 #{order.id.slice(-8)}
                               </TableCell>
                               <TableCell>
-                                <div className="flex items-center gap-1.5 whitespace-nowrap">
-                                  <Phone className="h-3.5 w-3.5 text-muted-foreground" />
-                                  <span className="text-sm tabular-nums">
-                                    +{order.customerPhone}
-                                  </span>
+                                <div className="space-y-0.5">
+                                  {(order.customerName || order.tableNumber) && (
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      {order.customerName && (
+                                        <span className="text-sm font-medium text-foreground">
+                                          {order.customerName}
+                                        </span>
+                                      )}
+                                      {order.tableNumber && (
+                                        <Badge
+                                          variant="outline"
+                                          className="text-[11px] font-medium bg-blue-600/10 text-blue-700 dark:text-blue-400 border-blue-600/20"
+                                        >
+                                          Meja {order.tableNumber}
+                                        </Badge>
+                                      )}
+                                    </div>
+                                  )}
+                                  <div className="flex items-center gap-1.5 whitespace-nowrap text-muted-foreground">
+                                    <Phone className="h-3 w-3" />
+                                    <span className="text-xs tabular-nums">
+                                      +{order.customerPhone}
+                                    </span>
+                                  </div>
                                 </div>
                               </TableCell>
                               <TableCell>

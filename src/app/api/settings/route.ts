@@ -155,6 +155,8 @@ export async function PUT(request: NextRequest) {
       vaFlatFee,
       cogsAlertThreshold,
       weeklyReportEnabled,
+      isTableSystemActive,
+      is_table_system_active,
     } = body;
 
     const settingsUpdate: Prisma.UserSettingsUpdateInput = {};
@@ -218,6 +220,17 @@ export async function PUT(request: NextRequest) {
 
     if (typeof weeklyReportEnabled === "boolean") {
       settingsUpdate.weeklyReportEnabled = weeklyReportEnabled;
+    }
+
+    const rawTableSystem =
+      typeof isTableSystemActive === "boolean"
+        ? isTableSystemActive
+        : typeof is_table_system_active === "boolean"
+        ? is_table_system_active
+        : undefined;
+
+    if (typeof rawTableSystem === "boolean") {
+      settingsUpdate.isTableSystemActive = rawTableSystem;
     }
 
     const userUpdate: Prisma.UserUpdateInput = {};
@@ -333,6 +346,10 @@ export async function PUT(request: NextRequest) {
           typeof settingsUpdate.weeklyReportEnabled === "boolean"
             ? settingsUpdate.weeklyReportEnabled
             : true,
+        isTableSystemActive:
+          typeof settingsUpdate.isTableSystemActive === "boolean"
+            ? settingsUpdate.isTableSystemActive
+            : false,
       },
     });
 

@@ -2,11 +2,17 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
 export const STORE_SESSION_TTL_MS = 60 * 60 * 1000; // 1 hour sticky store session
+export const REPEAT_ORDER_TABLE_TTL_MS = 60 * 60 * 1000; // 1 hour paid repeat-order table reuse window
 export const PENDING_PRODUCT_TTL_MS = 15 * 60 * 1000; // 15 min quantity input window
 export const MIN_ORDER_QUANTITY = 1;
 export const MAX_ORDER_QUANTITY = 999;
 
 const SESSION_PROVIDER = "WA_CUSTOMER_SESSION";
+
+export type CustomerOnboardingStep =
+  | "AWAITING_NAME"
+  | "AWAITING_TABLE"
+  | "READY";
 
 export interface CustomerCartItem {
   productId: string;
@@ -18,9 +24,20 @@ export interface CustomerCartItem {
 export interface CustomerWaSession {
   merchantId: string;
   storeExpiresAt: string;
+  onboardingStep: CustomerOnboardingStep;
+  customerName: string | null;
+  tableNumber: string | null;
+  needsTableRecheck: boolean;
   cart: CustomerCartItem[];
   pendingProductId: string | null;
   pendingProductExpiresAt: string | null;
+}
+
+export interface RecentPaidOrderTable {
+  orderId: string;
+  tableNumber: string;
+  customerName: string | null;
+  paidAt: Date;
 }
 
 function buildSessionKey(customerPhone: string): string {
@@ -58,6 +75,13 @@ function sanitizeCartItems(raw: unknown): CustomerCartItem[] {
   return items;
 }
 
+function parseOnboardingStep(raw: unknown): CustomerOnboardingStep {
+  if (raw === "AWAITING_NAME" || raw === "AWAITING_TABLE" || raw === "READY") {
+    return raw;
+  }
+  return "AWAITING_NAME";
+}
+
 function parseSessionPayload(raw: unknown): CustomerWaSession | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, unknown>;
@@ -68,9 +92,22 @@ function parseSessionPayload(raw: unknown): CustomerWaSession | null {
     return null;
   }
 
+  const customerName =
+    typeof obj.customerName === "string" && obj.customerName.trim()
+      ? obj.customerName.trim()
+      : null;
+  const tableNumber =
+    typeof obj.tableNumber === "string" && obj.tableNumber.trim()
+      ? obj.tableNumber.trim()
+      : null;
+
   return {
     merchantId: obj.merchantId,
     storeExpiresAt: obj.storeExpiresAt,
+    onboardingStep: parseOnboardingStep(obj.onboardingStep),
+    customerName,
+    tableNumber,
+    needsTableRecheck: Boolean(obj.needsTableRecheck),
     cart: sanitizeCartItems(obj.cart),
     pendingProductId:
       typeof obj.pendingProductId === "string" ? obj.pendingProductId : null,
@@ -139,6 +176,10 @@ export async function getCustomerWaSession(
   return {
     merchantId: session.merchantId,
     storeExpiresAt: session.storeExpiresAt,
+    onboardingStep: session.onboardingStep,
+    customerName: session.customerName,
+    tableNumber: session.tableNumber,
+    needsTableRecheck: session.needsTableRecheck,
     cart: session.cart,
     pendingProductId: hasValidPendingProduct ? session.pendingProductId : null,
     pendingProductExpiresAt: hasValidPendingProduct
@@ -148,30 +189,62 @@ export async function getCustomerWaSession(
 }
 
 /**
- * Starts or refreshes a 1-hour sticky store session (e.g. from `TOKO <code>` or store picker).
- * Preserves existing cart if staying in the same store; resets cart when switching stores.
+ * Updates onboarding state (name, table number, step) while preserving store session & cart.
  */
-export async function setActiveCustomerStore(
+export async function updateCustomerOnboardingState(
   customerPhone: string,
   merchantId: string,
+  state: {
+    onboardingStep: CustomerOnboardingStep;
+    customerName?: string | null;
+    tableNumber?: string | null;
+    needsTableRecheck?: boolean;
+    resetCart?: boolean;
+    refreshStoreExpiry?: boolean;
+  },
   now = new Date()
 ): Promise<CustomerWaSession> {
   const existing = await getCustomerWaSession(customerPhone, now);
   const sameStore = existing?.merchantId === merchantId;
 
+  const storeExpiresAt =
+    state.refreshStoreExpiry || !sameStore
+      ? new Date(now.getTime() + STORE_SESSION_TTL_MS).toISOString()
+      : existing.storeExpiresAt;
+
   const session: CustomerWaSession = {
     merchantId,
-    storeExpiresAt: new Date(now.getTime() + STORE_SESSION_TTL_MS).toISOString(),
-    cart: sameStore ? existing.cart : [],
+    storeExpiresAt,
+    onboardingStep: state.onboardingStep,
+    customerName:
+      state.customerName !== undefined
+        ? state.customerName
+        : sameStore
+        ? existing.customerName
+        : null,
+    tableNumber:
+      state.tableNumber !== undefined
+        ? state.tableNumber
+        : sameStore
+        ? existing.tableNumber
+        : null,
+    needsTableRecheck:
+      state.needsTableRecheck !== undefined
+        ? state.needsTableRecheck
+        : sameStore
+        ? existing.needsTableRecheck
+        : false,
+    cart: state.resetCart || !sameStore ? [] : existing.cart,
     pendingProductId: null,
     pendingProductExpiresAt: null,
   };
+
   return saveSession(customerPhone, session, now);
 }
 
 /**
  * Marks a product as awaiting integer quantity input from the customer.
- * Keeps existing cart items for the same store; resets cart if product belongs to a different store.
+ * Keeps existing cart items & onboarding data for the same store.
  */
 export async function setPendingProductForQuantity(
   customerPhone: string,
@@ -187,6 +260,10 @@ export async function setPendingProductForQuantity(
     storeExpiresAt: sameStore
       ? existing.storeExpiresAt
       : new Date(now.getTime() + STORE_SESSION_TTL_MS).toISOString(),
+    onboardingStep: sameStore ? existing.onboardingStep : "READY",
+    customerName: sameStore ? existing.customerName : null,
+    tableNumber: sameStore ? existing.tableNumber : null,
+    needsTableRecheck: sameStore ? existing.needsTableRecheck : false,
     cart: sameStore ? existing.cart : [],
     pendingProductId: productId,
     pendingProductExpiresAt: new Date(
@@ -198,7 +275,7 @@ export async function setPendingProductForQuantity(
 
 /**
  * Adds or updates a cart item's integer quantity (or removes it when quantity === 0)
- * and clears `pendingProductId`, while preserving the 1-hour sticky store session.
+ * and clears `pendingProductId`, while preserving onboarding info & 1-hour sticky store session.
  */
 export async function upsertCustomerCartItem(
   customerPhone: string,
@@ -234,6 +311,10 @@ export async function upsertCustomerCartItem(
     storeExpiresAt: sameStore
       ? existing.storeExpiresAt
       : new Date(now.getTime() + STORE_SESSION_TTL_MS).toISOString(),
+    onboardingStep: sameStore ? existing.onboardingStep : "READY",
+    customerName: sameStore ? existing.customerName : null,
+    tableNumber: sameStore ? existing.tableNumber : null,
+    needsTableRecheck: sameStore ? existing.needsTableRecheck : false,
     cart: currentCart,
     pendingProductId: null,
     pendingProductExpiresAt: null,
@@ -242,8 +323,7 @@ export async function upsertCustomerCartItem(
 }
 
 /**
- * Replaces the full cart array (e.g. after removing an item by index or pruning inactive products)
- * while preserving the 1-hour sticky store session.
+ * Replaces the full cart array while preserving onboarding data & 1-hour sticky store session.
  */
 export async function replaceCustomerCart(
   customerPhone: string,
@@ -259,6 +339,10 @@ export async function replaceCustomerCart(
     storeExpiresAt: sameStore
       ? existing.storeExpiresAt
       : new Date(now.getTime() + STORE_SESSION_TTL_MS).toISOString(),
+    onboardingStep: sameStore ? existing.onboardingStep : "READY",
+    customerName: sameStore ? existing.customerName : null,
+    tableNumber: sameStore ? existing.tableNumber : null,
+    needsTableRecheck: sameStore ? existing.needsTableRecheck : false,
     cart: sanitizeCartItems(cart),
     pendingProductId: null,
     pendingProductExpiresAt: null,
@@ -267,7 +351,7 @@ export async function replaceCustomerCart(
 }
 
 /**
- * Clears only `pendingProductId` while preserving both the cart and the 1-hour sticky store session.
+ * Clears only `pendingProductId` while preserving onboarding state, cart, and 1-hour sticky store session.
  */
 export async function clearPendingProduct(
   customerPhone: string,
@@ -284,6 +368,10 @@ export async function clearPendingProduct(
     storeExpiresAt: sameStore
       ? existing.storeExpiresAt
       : new Date(now.getTime() + STORE_SESSION_TTL_MS).toISOString(),
+    onboardingStep: sameStore ? existing.onboardingStep : "READY",
+    customerName: sameStore ? existing.customerName : null,
+    tableNumber: sameStore ? existing.tableNumber : null,
+    needsTableRecheck: sameStore ? existing.needsTableRecheck : false,
     cart: sameStore ? existing.cart : [],
     pendingProductId: null,
     pendingProductExpiresAt: null,
@@ -292,11 +380,14 @@ export async function clearPendingProduct(
 }
 
 /**
- * Clears the customer's cart & pending item (after checkout or cancel) while keeping the 1-hour store session alive.
+ * Clears the customer's cart & pending item while keeping the 1-hour store session alive.
+ * When `requireTableRecheck` is true (e.g. after checkout), clears `tableNumber` so the
+ * next ordering session re-evaluates the 1-hour PAID repeat-order table rule.
  */
 export async function clearCustomerCart(
   customerPhone: string,
   fallbackMerchantId?: string,
+  options?: { requireTableRecheck?: boolean },
   now = new Date()
 ): Promise<void> {
   const existing = await getCustomerWaSession(customerPhone, now);
@@ -304,6 +395,8 @@ export async function clearCustomerCart(
   if (!merchantId) return;
 
   const sameStore = existing?.merchantId === merchantId;
+  const requireRecheck = Boolean(options?.requireTableRecheck);
+
   await saveSession(
     customerPhone,
     {
@@ -311,6 +404,18 @@ export async function clearCustomerCart(
       storeExpiresAt: sameStore
         ? existing.storeExpiresAt
         : new Date(now.getTime() + STORE_SESSION_TTL_MS).toISOString(),
+      onboardingStep: sameStore ? existing.onboardingStep : "READY",
+      customerName: sameStore ? existing.customerName : null,
+      tableNumber: requireRecheck
+        ? null
+        : sameStore
+        ? existing.tableNumber
+        : null,
+      needsTableRecheck: requireRecheck
+        ? true
+        : sameStore
+        ? existing.needsTableRecheck
+        : false,
       cart: [],
       pendingProductId: null,
       pendingProductExpiresAt: null,
@@ -328,6 +433,142 @@ export async function clearCustomerStoreSession(
   await prisma.webhookEvent.deleteMany({
     where: { idempotencyKey: buildSessionKey(customerPhone) },
   });
+}
+
+/**
+ * Checks whether the customer has a PAID order with a recorded `nomor_meja`
+ * at this merchant within the last 1 hour (Repeat Order condition).
+ */
+export async function findRecentPaidOrderTable(
+  merchantId: string,
+  customerPhone: string,
+  now = new Date()
+): Promise<RecentPaidOrderTable | null> {
+  const oneHourAgo = new Date(now.getTime() - REPEAT_ORDER_TABLE_TTL_MS);
+
+  const recentPaid = await prisma.order.findFirst({
+    where: {
+      userId: merchantId,
+      customerPhone,
+      status: "PAID",
+      tableNumber: { not: null },
+      OR: [
+        { paidAt: { gte: oneHourAgo } },
+        { paidAt: null, updatedAt: { gte: oneHourAgo } },
+      ],
+    },
+    orderBy: [{ paidAt: "desc" }, { createdAt: "desc" }],
+    select: {
+      id: true,
+      tableNumber: true,
+      customerName: true,
+      paidAt: true,
+      updatedAt: true,
+    },
+  });
+
+  const cleanedTable = recentPaid?.tableNumber?.trim();
+  if (!recentPaid || !cleanedTable) {
+    return null;
+  }
+
+  return {
+    orderId: recentPaid.id,
+    tableNumber: cleanedTable,
+    customerName: recentPaid.customerName,
+    paidAt: recentPaid.paidAt ?? recentPaid.updatedAt,
+  };
+}
+
+/**
+ * Persists or updates a Customer record (`nomor_hp`, `nama`, optional `nomor_meja`) per merchant.
+ */
+export async function upsertMerchantCustomer(
+  merchantId: string,
+  customerPhone: string,
+  data: { name: string; tableNumber?: string | null }
+) {
+  const cleanName = data.name.trim().slice(0, 60);
+  const cleanTable =
+    data.tableNumber !== undefined
+      ? data.tableNumber?.trim().slice(0, 20) || null
+      : undefined;
+
+  return prisma.customer.upsert({
+    where: {
+      userId_phone: {
+        userId: merchantId,
+        phone: customerPhone,
+      },
+    },
+    update: {
+      name: cleanName,
+      ...(cleanTable !== undefined ? { tableNumber: cleanTable } : {}),
+    },
+    create: {
+      userId: merchantId,
+      phone: customerPhone,
+      name: cleanName,
+      tableNumber: cleanTable ?? null,
+    },
+  });
+}
+
+/**
+ * Validates & normalizes customer name input during onboarding.
+ */
+export function parseCustomerNameInput(raw: string): {
+  valid: boolean;
+  name: string | null;
+} {
+  let cleaned = raw.trim().replace(/\s+/g, " ");
+  if (!cleaned) {
+    return { valid: false, name: null };
+  }
+
+  // Allow natural introductions like "Nama saya Budi" or "Saya Siti"
+  cleaned = cleaned
+    .replace(/^(?:nama\s+saya|nama\s*[:=]|saya)\s+/i, "")
+    .trim();
+
+  if (cleaned.length < 2 || cleaned.length > 60) {
+    return { valid: false, name: null };
+  }
+
+  // Must contain at least one alphabetic character
+  if (!/[a-zA-Z\u00C0-\u024F]/.test(cleaned)) {
+    return { valid: false, name: null };
+  }
+
+  return { valid: true, name: cleaned };
+}
+
+/**
+ * Validates & normalizes table number input (e.g. "5", "Meja 5", "A2", "VIP 1").
+ */
+export function parseTableNumberInput(raw: string): {
+  valid: boolean;
+  tableNumber: string | null;
+} {
+  let cleaned = raw.trim().replace(/\s+/g, " ");
+  if (!cleaned) {
+    return { valid: false, tableNumber: null };
+  }
+
+  cleaned = cleaned
+    .replace(/^(?:no\.?\s*meja|nomor\s*meja|meja|table|no\.?)\s*[:=#-]?\s*/i, "")
+    .replace(/^#/, "")
+    .trim();
+
+  if (!cleaned || cleaned.length > 20) {
+    return { valid: false, tableNumber: null };
+  }
+
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9\s-]{0,19}$/.test(cleaned)) {
+    return { valid: false, tableNumber: null };
+  }
+
+  return { valid: true, tableNumber: cleaned };
 }
 
 /**
