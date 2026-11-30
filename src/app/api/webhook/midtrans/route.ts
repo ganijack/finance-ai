@@ -9,6 +9,11 @@ import {
   formatRupiah,
 } from "@/lib/mdr";
 import { isPrismaUniqueViolation } from "@/lib/ai-bridge";
+import {
+  getTimezoneShortLabel,
+  parseMidtransTimestamp,
+  resolveUserTimezone,
+} from "@/lib/timezone";
 
 interface MidtransWebhookBody {
   order_id?: string;
@@ -109,12 +114,7 @@ export async function POST(req: Request) {
             rates,
           });
 
-          const paidAt = body.settlement_time
-            ? new Date(body.settlement_time)
-            : new Date();
-          const safePaidAt = Number.isNaN(paidAt.getTime())
-            ? new Date()
-            : paidAt;
+          const safePaidAt = parseMidtransTimestamp(body.settlement_time);
 
           await tx.order.update({
             where: { id: orderId },
@@ -193,8 +193,10 @@ export async function POST(req: Request) {
                   )
                   .join("\n")
               : `• ${order.customerName || `Pesanan #${shortCode}`}`;
+          const merchantTz = resolveUserTimezone(order.user.settings?.timezone);
+          const merchantTzLabel = getTimezoneShortLabel(merchantTz);
           const paidTimeLabel = paidAt.toLocaleString("id-ID", {
-            timeZone: "Asia/Jakarta",
+            timeZone: merchantTz,
             dateStyle: "medium",
             timeStyle: "short",
           });
@@ -213,7 +215,7 @@ export async function POST(req: Request) {
           }
           customerHeaderLines.push(
             `Metode: ${mdr.paymentType.toUpperCase()}`,
-            `Waktu Lunas: ${paidTimeLabel} WIB`
+            `Waktu Lunas: ${paidTimeLabel} ${merchantTzLabel}`
           );
 
           await sendWhatsAppMessage(

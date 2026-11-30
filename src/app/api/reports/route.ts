@@ -2,25 +2,23 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
 import { getDetailedFinancialReport } from "@/services/ledger";
+import {
+  getLocalDayBoundary,
+  resolveUserTimezone,
+  toLocalDateKey,
+} from "@/lib/timezone";
 import type { EntityType } from "@/types/contracts";
 
 function parseDateParam(
   raw: string | null,
-  boundary: "start" | "end"
+  boundary: "start" | "end",
+  timezone: string
 ): Date | null {
   if (!raw) return null;
 
-  // Date-only format YYYY-MM-DD: normalize to full inclusive day boundary
-  const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
-  if (dateOnlyMatch) {
-    const year = Number(dateOnlyMatch[1]);
-    const month = Number(dateOnlyMatch[2]) - 1;
-    const day = Number(dateOnlyMatch[3]);
-    if (boundary === "start") {
-      return new Date(year, month, day, 0, 0, 0, 0);
-    }
-    return new Date(year, month, day, 23, 59, 59, 999);
-  }
+  // Date-only format YYYY-MM-DD: normalize to full inclusive local-day boundary
+  const localBoundary = getLocalDayBoundary(raw, boundary, timezone);
+  if (localBoundary) return localBoundary;
 
   const parsed = new Date(raw);
   if (Number.isNaN(parsed.getTime())) return null;
@@ -49,25 +47,33 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    const dbUser = await prisma.user.findUnique({
+      where: { id: user.id },
+      select: {
+        businessName: true,
+        name: true,
+        email: true,
+        whatsappPhone: true,
+        settings: { select: { timezone: true } },
+      },
+    });
+
+    const userTimezone = resolveUserTimezone(dbUser?.settings?.timezone);
+
     const { searchParams } = new URL(request.url);
-    const now = new Date();
-    const defaultStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-    const defaultEnd = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate(),
-      23,
-      59,
-      59,
-      999
-    );
+    const todayKey = toLocalDateKey(new Date(), userTimezone);
+    const monthStartKey = `${todayKey.slice(0, 7)}-01`;
+    const defaultStart = getLocalDayBoundary(monthStartKey, "start", userTimezone)!;
+    const defaultEnd = getLocalDayBoundary(todayKey, "end", userTimezone)!;
 
     const startParam = searchParams.get("startDate");
     const endParam = searchParams.get("endDate");
     const startDate = startParam
-      ? parseDateParam(startParam, "start")
+      ? parseDateParam(startParam, "start", userTimezone)
       : defaultStart;
-    const endDate = endParam ? parseDateParam(endParam, "end") : defaultEnd;
+    const endDate = endParam
+      ? parseDateParam(endParam, "end", userTimezone)
+      : defaultEnd;
 
     if (!startDate || !endDate) {
       return NextResponse.json(
@@ -85,23 +91,13 @@ export async function GET(request: NextRequest) {
 
     const entityType = parseEntityType(searchParams.get("entityType"));
 
-    const [report, dbUser] = await Promise.all([
-      getDetailedFinancialReport({
-        userId: user.id,
-        startDate,
-        endDate,
-        entityType,
-      }),
-      prisma.user.findUnique({
-        where: { id: user.id },
-        select: {
-          businessName: true,
-          name: true,
-          email: true,
-          whatsappPhone: true,
-        },
-      }),
-    ]);
+    const report = await getDetailedFinancialReport({
+      userId: user.id,
+      startDate,
+      endDate,
+      entityType,
+      timezone: userTimezone,
+    });
 
     return NextResponse.json({
       ...report,

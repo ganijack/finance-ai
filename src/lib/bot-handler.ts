@@ -10,6 +10,7 @@ import {
 import { generateMidtransPayment } from "./midtrans";
 import { formatRupiah } from "./mdr";
 import { isPrismaUniqueViolation } from "./ai-bridge";
+import { getTimezoneShortLabel, resolveUserTimezone } from "./timezone";
 import {
   buildStoreCode,
   getStoreDisplayName,
@@ -249,6 +250,7 @@ async function handleMerchantSummaryCommand(
     startDate,
     endDate,
     entityType: "BUSINESS",
+    timezone: merchant.settings?.timezone,
   });
 
   const shopName = merchant.businessName || merchant.name || "Usaha Anda";
@@ -355,16 +357,18 @@ async function handleMerchantBillingCommand(
   });
 
   const shopName = merchant.businessName || merchant.name || "FinanceAI Store";
+  const merchantTz = resolveUserTimezone(merchant.settings?.timezone);
+  const merchantTzLabel = getTimezoneShortLabel(merchantTz);
   const expiredAt = new Date(Date.now() + 30 * 60 * 1000);
   const expiredTime = expiredAt.toLocaleTimeString("id-ID", {
     hour: "2-digit",
     minute: "2-digit",
-    timeZone: "Asia/Jakarta",
+    timeZone: merchantTz,
   });
 
   const customerSent = await sendWhatsAppMessage(
     customerPhone,
-    `🧾 *Tagihan Pembayaran - ${shopName}*\nKode: #${order.id.slice(-8)}\nItem: *${cleanDesc}*\nTotal: *${formatRupiah(amount)}*\n\nBayar instan via QRIS, Virtual Account, atau E-Wallet:\n${paymentLink}\n\n⏰ Berlaku sampai *${expiredTime} WIB (30 menit)*. Konfirmasi lunas dikirim otomatis.`
+    `🧾 *Tagihan Pembayaran - ${shopName}*\nKode: #${order.id.slice(-8)}\nItem: *${cleanDesc}*\nTotal: *${formatRupiah(amount)}*\n\nBayar instan via QRIS, Virtual Account, atau E-Wallet:\n${paymentLink}\n\n⏰ Berlaku sampai *${expiredTime} ${merchantTzLabel} (30 menit)*. Konfirmasi lunas dikirim otomatis.`
   );
 
   return sendWhatsAppMessage(
@@ -1346,11 +1350,18 @@ async function checkoutCustomerCart(
   // Empty cart & trigger 1-hour PAID table check on next order while keeping sticky store session
   await clearCustomerCart(from, merchant.id, { requireTableRecheck: true });
 
+  const merchantSettings = await prisma.userSettings.findUnique({
+    where: { userId: product.userId },
+    select: { timezone: true },
+  });
+  const merchantTz = resolveUserTimezone(merchantSettings?.timezone);
+  const merchantTzLabel = getTimezoneShortLabel(merchantTz);
+
   const expiredAt = new Date(Date.now() + 30 * 60 * 1000);
   const expiredTime = expiredAt.toLocaleTimeString("id-ID", {
     hour: "2-digit",
     minute: "2-digit",
-    timeZone: "Asia/Jakarta",
+    timeZone: merchantTz,
   });
 
   const itemSummaryLines = verifiedItems.map(
@@ -1378,7 +1389,7 @@ async function checkoutCustomerCart(
       `Selesaikan pembayaran via QRIS, Virtual Account, atau E-Wallet:`,
       paymentLink,
       "",
-      `⏰ *Batas waktu pembayaran: ${expiredTime} WIB (30 menit)*`,
+      `⏰ *Batas waktu pembayaran: ${expiredTime} ${merchantTzLabel} (30 menit)*`,
       `Pesanan otomatis dibatalkan jika melewati batas waktu.`,
     ].join("\n")
   );

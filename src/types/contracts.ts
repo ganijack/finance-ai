@@ -108,6 +108,7 @@ export interface LedgerPeriodFilter {
   startDate: Date;
   endDate: Date;
   entityType?: EntityType | "ALL";
+  timezone?: string | null;
 }
 
 export interface DeterministicFinancialStatement {

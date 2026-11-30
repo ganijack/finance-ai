@@ -2,6 +2,11 @@ import type { Expense } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ai, MODEL_NAME } from "./gemini";
 import { formatRupiah } from "@/lib/mdr";
+import {
+  getTimezoneShortLabel,
+  resolveUserTimezone,
+  toLocalDateKey,
+} from "@/lib/timezone";
 
 const WA_QA_SYSTEM_PROMPT = `Kamu adalah Asisten Keuangan WhatsApp FinanceAI untuk pemilik UMKM Indonesia.
 Tugasmu adalah menjawab pertanyaan keuangan pemilik usaha secara akurat, ringkas, dan mudah dibaca di WhatsApp berdasarkan data JSON deterministik yang diberikan.
@@ -10,9 +15,10 @@ ATURAN KETAT:
 1. DILARANG mengarang, menebak, atau mengubah angka rupiah yang ada di JSON. Gunakan angka yang sudah dihitung deterministik pada ringkasan (today, yesterday, last7Days, thisMonth) atau jumlahkan secara akurat hanya jika ditanya item spesifik dari recentTransactions.
 2. Jawab dalam Bahasa Indonesia yang sopan, santai, langsung ke inti (maksimal 160 kata).
 3. Format WhatsApp rapi: gunakan *tebal* untuk nominal dan poin penting, serta bullet "- ". DILARANG memakai em-dash; gunakan tanda hubung biasa (-).
-4. Jika ditanya pengeluaran/pemasukan pada periode tertentu, tampilkan total angka pasti beserta rincian item utamanya. Jika ada pengeluaran bisnis dan pribadi, bedakan dengan jelas.
-5. Jika total pada periode tersebut 0, sampaikan dengan jelas bahwa belum ada transaksi tercatat (Rp 0).
-6. Jika pertanyaan benar-benar di luar keuangan/pembukuan usaha, arahkan singkat bahwa bot ini membantu pencatatan dan tanya-jawab pembukuan (ketik *bantuan*).`;
+4. Jika ditanya penjualan/omzet/pemasukan pada periode tertentu, sebutkan jumlah transaksi berdasarkan *salesCount* (untuk penjualan) atau *incomeCount* (untuk semua pemasukan). DILARANG menghitung potongan biaya MDR sebagai transaksi terpisah. Total transaksi keseluruhan non-MDR tersedia di *transactionCount*.
+5. Jika ditanya pengeluaran pada periode tertentu, bedakan dengan jelas antara pengeluaran bisnis dan pribadi jika keduanya ada.
+6. Jika total pada periode tersebut 0, sampaikan dengan jelas bahwa belum ada transaksi tercatat (Rp 0).
+7. Jika pertanyaan benar-benar di luar keuangan/pembukuan usaha, arahkan singkat bahwa bot ini membantu pencatatan dan tanya-jawab pembukuan (ketik *bantuan*).`;
 
 const PURCHASE_ACTION_REGEX =
   /\b(beli|bayar|jajan|kulakan|belanja|borong|laku|terjual|terima\s+tunai|dapat\s+tunai|pemasukan\s+tunai)\b/i;
@@ -40,22 +46,8 @@ export function isFinancialQuestion(text: string): boolean {
   return true;
 }
 
-function toLocalDateString(date: Date, timeZone: string): string {
-  try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(date);
-  } catch {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Jakarta",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(date);
-  }
+function isMdrFeeRow(row: Expense): boolean {
+  return row.accountingGroup === "MDR_FEE" || row.source === "MIDTRANS_MDR";
 }
 
 interface PeriodBucketSummary {
@@ -71,6 +63,10 @@ interface PeriodBucketSummary {
   cogsExpense: number;
   operationalExpense: number;
   netBusinessProfit: number;
+  salesCount: number;
+  incomeCount: number;
+  expenseCount: number;
+  mdrFeeCount: number;
   transactionCount: number;
   topExpenseCategories: { category: string; total: number }[];
 }
@@ -86,6 +82,10 @@ function summarizeExpenses(
   let mdrFees = 0;
   let cogsExpense = 0;
   let operationalExpense = 0;
+  let salesCount = 0;
+  let incomeCount = 0;
+  let expenseCount = 0;
+  let mdrFeeCount = 0;
   const catTotals = new Map<string, number>();
 
   for (const row of rows) {
@@ -93,11 +93,13 @@ function summarizeExpenses(
     const isBusiness = row.entityType !== "PERSONAL";
 
     if (row.type === "INCOME") {
+      incomeCount += 1;
       if (
         isBusiness &&
         (row.accountingGroup === "SALES" || row.source === "WA_COMMERCE")
       ) {
         businessGrossSales += amt;
+        salesCount += 1;
       } else {
         otherIncome += amt;
       }
@@ -107,14 +109,18 @@ function summarizeExpenses(
 
       if (!isBusiness) {
         personalExpense += amt;
+        expenseCount += 1;
       } else {
         businessExpense += amt;
-        if (row.accountingGroup === "MDR_FEE" || row.source === "MIDTRANS_MDR") {
+        if (isMdrFeeRow(row)) {
           mdrFees += amt;
+          mdrFeeCount += 1;
         } else if (row.accountingGroup === "COGS") {
           cogsExpense += amt;
+          expenseCount += 1;
         } else {
           operationalExpense += amt;
+          expenseCount += 1;
         }
       }
     }
@@ -141,7 +147,11 @@ function summarizeExpenses(
     cogsExpense,
     operationalExpense,
     netBusinessProfit,
-    transactionCount: rows.length,
+    salesCount,
+    incomeCount,
+    expenseCount,
+    mdrFeeCount,
+    transactionCount: incomeCount + expenseCount,
     topExpenseCategories,
   };
 }
@@ -153,8 +163,20 @@ function buildDeterministicFallback(
 ): string {
   const lines: string[] = [
     `📊 *Ringkasan Hari Ini (${todaySummary.period})*`,
-    `- Total Pengeluaran: *${formatRupiah(todaySummary.totalExpenseAll)}*`,
+    `- Total Penjualan Kotor: *${formatRupiah(todaySummary.businessGrossSales)}* (${todaySummary.salesCount} transaksi)`,
   ];
+
+  if (todaySummary.mdrFees > 0) {
+    lines.push(
+      `- Potongan MDR: -${formatRupiah(todaySummary.mdrFees)} | Penjualan Bersih: *${formatRupiah(todaySummary.netSales)}*`
+    );
+  }
+
+  if (todaySummary.otherIncome > 0) {
+    lines.push(`- Pemasukan Lain: *${formatRupiah(todaySummary.otherIncome)}*`);
+  }
+
+  lines.push(`- Total Pengeluaran: *${formatRupiah(todaySummary.totalExpenseAll)}*`);
 
   if (todaySummary.personalExpense > 0) {
     lines.push(
@@ -162,11 +184,10 @@ function buildDeterministicFallback(
     );
   }
 
-  lines.push(`- Total Pemasukan: *${formatRupiah(todaySummary.totalIncome)}*`);
-
-  if (todayItems.length > 0) {
+  const nonMdrTodayItems = todayItems.filter((item) => !isMdrFeeRow(item));
+  if (nonMdrTodayItems.length > 0) {
     lines.push("", "*Transaksi Hari Ini:*");
-    for (const item of todayItems.slice(0, 6)) {
+    for (const item of nonMdrTodayItems.slice(0, 6)) {
       const sign = item.type === "INCOME" ? "+" : "-";
       lines.push(`- ${item.title}: ${sign}${formatRupiah(item.amount)}`);
     }
@@ -174,7 +195,7 @@ function buildDeterministicFallback(
 
   lines.push(
     "",
-    `7 hari terakhir: Pengeluaran ${formatRupiah(weekSummary.totalExpenseAll)}, Pemasukan ${formatRupiah(weekSummary.totalIncome)}, Laba Bisnis ${formatRupiah(weekSummary.netBusinessProfit)}.`
+    `7 hari terakhir: Penjualan ${formatRupiah(todaySummary.period ? weekSummary.businessGrossSales : 0)} (${weekSummary.salesCount} transaksi), Pengeluaran ${formatRupiah(weekSummary.totalExpenseAll)}, Laba Bisnis ${formatRupiah(weekSummary.netBusinessProfit)}.`
   );
 
   return lines.join("\n");
@@ -186,18 +207,16 @@ export async function answerMerchantFinancialQuestion(params: {
   question: string;
   timezone?: string | null;
 }): Promise<string> {
-  const tz =
-    params.timezone && params.timezone !== "UTC"
-      ? params.timezone
-      : "Asia/Jakarta";
+  const tz = resolveUserTimezone(params.timezone);
+  const tzLabel = getTimezoneShortLabel(tz);
 
   const now = new Date();
-  const todayStr = toLocalDateString(now, tz);
-  const yesterdayStr = toLocalDateString(
+  const todayStr = toLocalDateKey(now, tz);
+  const yesterdayStr = toLocalDateKey(
     new Date(now.getTime() - 24 * 60 * 60 * 1000),
     tz
   );
-  const sevenDaysAgoStr = toLocalDateString(
+  const sevenDaysAgoStr = toLocalDateKey(
     new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000),
     tz
   );
@@ -215,7 +234,7 @@ export async function answerMerchantFinancialQuestion(params: {
 
   const rowsWithLocalDate = allRows.map((row) => ({
     row,
-    localDate: toLocalDateString(row.date, tz),
+    localDate: toLocalDateKey(row.date, tz),
   }));
 
   const todayRows = rowsWithLocalDate
@@ -249,9 +268,13 @@ export async function answerMerchantFinancialQuestion(params: {
     return fallbackText;
   }
 
+  const nonMdrTodayRows = todayRows.filter((e) => !isMdrFeeRow(e));
+  const nonMdrRecentRows = rowsWithLocalDate.filter(({ row }) => !isMdrFeeRow(row));
+
   const contextPayload = {
     businessName: params.businessName || "Usaha Anda",
     timezone: tz,
+    timezoneLabel: tzLabel,
     todayDate: todayStr,
     summaries: {
       today: todaySummary,
@@ -259,7 +282,7 @@ export async function answerMerchantFinancialQuestion(params: {
       last7Days: last7DaysSummary,
       thisMonth: thisMonthSummary,
     },
-    todayTransactions: todayRows.slice(0, 20).map((e) => ({
+    todayTransactions: nonMdrTodayRows.slice(0, 20).map((e) => ({
       title: e.title,
       amount: Math.round(e.amount),
       type: e.type,
@@ -269,15 +292,17 @@ export async function answerMerchantFinancialQuestion(params: {
       quantity: e.quantity,
       unit: e.unit,
     })),
-    recentTransactions: rowsWithLocalDate.slice(0, 40).map(({ row, localDate }) => ({
-      date: localDate,
-      title: row.title,
-      amount: Math.round(row.amount),
-      type: row.type,
-      entityType: row.entityType,
-      accountingGroup: row.accountingGroup,
-      category: row.category,
-    })),
+    recentTransactions: nonMdrRecentRows
+      .slice(0, 40)
+      .map(({ row, localDate }) => ({
+        date: localDate,
+        title: row.title,
+        amount: Math.round(row.amount),
+        type: row.type,
+        entityType: row.entityType,
+        accountingGroup: row.accountingGroup,
+        category: row.category,
+      })),
   };
 
   try {

@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { resolveUserTimezone, toLocalDateKey } from "@/lib/timezone";
 import type {
   AccountingGroup,
   DeterministicFinancialStatement,
@@ -94,20 +95,18 @@ function normalizeAccountingGroup(
   return "OPERATIONAL";
 }
 
-export function formatPeriodLabel(startDate: Date, endDate: Date): string {
+export function formatPeriodLabel(
+  startDate: Date,
+  endDate: Date,
+  timezone?: string | null
+): string {
   const formatter = new Intl.DateTimeFormat("id-ID", {
+    timeZone: resolveUserTimezone(timezone),
     day: "numeric",
     month: "short",
     year: "numeric",
   });
   return `${formatter.format(startDate)} - ${formatter.format(endDate)}`;
-}
-
-function toDateKey(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
 }
 
 /**
@@ -151,6 +150,9 @@ export async function getDetailedFinancialReport(
   let totalCogs = 0;
   let operationalExpenses = 0;
   let totalExpenseAmount = 0;
+  let nonMdrTransactionCount = 0;
+
+  const resolvedTimezone = resolveUserTimezone(filter.timezone);
 
   const categoryTotals = new Map<string, number>();
   const dailyMap = new Map<
@@ -180,7 +182,11 @@ export async function getDetailedFinancialReport(
       txType,
       source
     );
-    const dateKey = toDateKey(row.date);
+    const dateKey = toLocalDateKey(row.date, resolvedTimezone);
+
+    if (accountingGroup !== "MDR_FEE") {
+      nonMdrTransactionCount += 1;
+    }
 
     const bucket = dailyMap.get(dateKey) ?? {
       inflow: 0,
@@ -286,7 +292,11 @@ export async function getDetailedFinancialReport(
   );
 
   const statement: DeterministicFinancialStatement = {
-    periodLabel: formatPeriodLabel(filter.startDate, filter.endDate),
+    periodLabel: formatPeriodLabel(
+      filter.startDate,
+      filter.endDate,
+      resolvedTimezone
+    ),
     entityType,
     grossSales: roundedGrossSales,
     otherIncome: roundedOtherIncome,
@@ -298,7 +308,8 @@ export async function getDetailedFinancialReport(
     grossMarginPercent,
     operationalExpenses: roundedOperational,
     netProfit,
-    transactionCount: rows.length,
+    transactionCount:
+      nonMdrTransactionCount > 0 ? nonMdrTransactionCount : rows.length,
     topExpenseCategories,
   };
 
