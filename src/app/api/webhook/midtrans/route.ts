@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { sendWhatsAppMessage } from "@/lib/whatsapp";
+import {
+  sendMerchantWhatsAppNotice,
+  sendWhatsAppMessage,
+  sendWhatsAppMessageDetailed,
+  type WhatsAppDeliveryResult,
+} from "@/lib/whatsapp";
 import { verifyMidtransSignature } from "@/lib/midtrans";
 import {
   calculateMdrReconciliation,
@@ -26,6 +31,94 @@ interface MidtransWebhookBody {
   fraud_status?: string;
   settlement_time?: string;
   [key: string]: unknown;
+}
+
+function summarizeDeliveryResult(result: WhatsAppDeliveryResult | null) {
+  if (!result) return null;
+  return {
+    ok: result.ok,
+    deliveryMethod: result.deliveryMethod,
+    ...(result.messageId ? { messageId: result.messageId } : {}),
+    ...(result.errorCode !== undefined ? { errorCode: result.errorCode } : {}),
+    ...(result.errorSubcode !== undefined
+      ? { errorSubcode: result.errorSubcode }
+      : {}),
+    ...(result.errorMessage ? { errorMessage: result.errorMessage } : {}),
+    ...(result.errorDetails ? { errorDetails: result.errorDetails } : {}),
+    ...(result.isOutside24hWindow ? { isOutside24hWindow: true } : {}),
+  };
+}
+
+async function recordSettledOrderNotificationAndAudit(params: {
+  idempotencyKey: string;
+  rawBody: MidtransWebhookBody;
+  userId: string;
+  shortCode: string;
+  customerLabel: string;
+  tableNumber: string | null;
+  grossAmount: number;
+  mdrFee: number;
+  netBankPayout: number;
+  rateLabel: string;
+  merchantWhatsappPhone: string | null;
+  customerWa: WhatsAppDeliveryResult;
+  merchantWa: WhatsAppDeliveryResult | null;
+}) {
+  const tableSuffix = params.tableNumber ? ` (Meja ${params.tableNumber})` : "";
+  const summaryPrefix = `${params.customerLabel}${tableSuffix} membayar ${formatRupiah(params.grossAmount)} via ${params.rateLabel}. MDR -${formatRupiah(params.mdrFee)}, Net ${formatRupiah(params.netBankPayout)}.`;
+
+  let notifType: "SUCCESS" | "WARNING" | "INFO" = "SUCCESS";
+  let waStatusNote = "Notifikasi WA merchant terkirim.";
+
+  if (!params.merchantWhatsappPhone) {
+    notifType = "INFO";
+    waStatusNote =
+      "Nomor WA merchant belum diisi di Pengaturan WA Commerce.";
+  } else if (!params.merchantWa?.ok) {
+    notifType = "WARNING";
+    if (params.merchantWa?.isOutside24hWindow) {
+      waStatusNote =
+        "Notifikasi WA merchant tertahan aturan 24 jam Meta karena nomor WA toko belum chat bot dalam 24 jam terakhir. Kirim pesan apa saja ke bot (mis. 'halo') atau aktifkan WA template.";
+    } else {
+      const errDetail = params.merchantWa?.errorCode
+        ? `Meta #${params.merchantWa.errorCode}: ${params.merchantWa.errorMessage || "gagal"}`
+        : params.merchantWa?.errorMessage || "cek log WhatsApp API";
+      waStatusNote = `Notifikasi WA merchant gagal terkirim (${errDetail}).`;
+    }
+  } else if (params.merchantWa.deliveryMethod === "template") {
+    waStatusNote = "Notifikasi WA merchant terkirim via template utility.";
+  }
+
+  try {
+    await Promise.all([
+      prisma.notification.create({
+        data: {
+          userId: params.userId,
+          title: `Pembayaran Masuk #${params.shortCode} (${formatRupiah(params.netBankPayout)} Net)`,
+          message: `${summaryPrefix} ${waStatusNote}`,
+          type: notifType,
+        },
+      }),
+      prisma.webhookEvent.update({
+        where: { idempotencyKey: params.idempotencyKey },
+        data: {
+          payload: {
+            ...(params.rawBody as Record<string, unknown>),
+            deliveryAudit: {
+              checkedAt: new Date().toISOString(),
+              customerWa: summarizeDeliveryResult(params.customerWa),
+              merchantWa: summarizeDeliveryResult(params.merchantWa),
+            },
+          } as Prisma.InputJsonValue,
+        },
+      }),
+    ]);
+  } catch (auditError) {
+    console.error(
+      `Failed recording notification/audit for settled order #${params.shortCode}:`,
+      auditError
+    );
+  }
 }
 
 export async function POST(req: Request) {
@@ -218,7 +311,7 @@ export async function POST(req: Request) {
             `Waktu Lunas: ${paidTimeLabel} ${merchantTzLabel}`
           );
 
-          await sendWhatsAppMessage(
+          const customerWaResult = await sendWhatsAppMessageDetailed(
             order.customerPhone,
             [
               ...customerHeaderLines,
@@ -233,10 +326,12 @@ export async function POST(req: Request) {
           );
 
           // 2. Automated Gross-to-Net settlement notice to Merchant
+          const merchantCustomerLabel = order.customerName
+            ? `${order.customerName} (+${order.customerPhone})`
+            : `+${order.customerPhone}`;
+          let merchantWaResult: WhatsAppDeliveryResult | null = null;
+
           if (order.user.whatsappPhone) {
-            const merchantCustomerLabel = order.customerName
-              ? `${order.customerName} (+${order.customerPhone})`
-              : `+${order.customerPhone}`;
             const merchantHeaderLines = [
               `💰 *Pembayaran Masuk & Tercatat Otomatis (#${shortCode})*`,
               `Pelanggan: ${merchantCustomerLabel}`,
@@ -246,23 +341,52 @@ export async function POST(req: Request) {
             }
             merchantHeaderLines.push(`Metode: ${mdr.rateLabel}`);
 
-            await sendWhatsAppMessage(
-              order.user.whatsappPhone,
-              [
-                ...merchantHeaderLines,
-                "",
-                `*Item Dibeli:*`,
-                itemLines,
-                "",
-                `*Rincian Pembayaran:*`,
-                `• Penjualan Kotor (Gross): +${formatRupiah(mdr.grossAmount)}`,
-                `• Biaya MDR Gateway: -${formatRupiah(mdr.mdrFee)}`,
-                `• *Net Bank Payout: ${formatRupiah(mdr.netBankPayout)}*`,
-                "",
-                `Keduanya sudah otomatis masuk ke buku kas FinanceAI.`,
-              ].join("\n")
-            );
+            const merchantMessageText = [
+              ...merchantHeaderLines,
+              "",
+              `*Item Dibeli:*`,
+              itemLines,
+              "",
+              `*Rincian Pembayaran:*`,
+              `• Penjualan Kotor (Gross): +${formatRupiah(mdr.grossAmount)}`,
+              `• Biaya MDR Gateway: -${formatRupiah(mdr.mdrFee)}`,
+              `• *Net Bank Payout: ${formatRupiah(mdr.netBankPayout)}*`,
+              "",
+              `Keduanya sudah otomatis masuk ke buku kas FinanceAI.`,
+            ].join("\n");
+
+            merchantWaResult = await sendMerchantWhatsAppNotice({
+              to: order.user.whatsappPhone,
+              textMessage: merchantMessageText,
+              templateName: process.env.WA_MERCHANT_PAYMENT_TEMPLATE_NAME,
+              templateLanguage:
+                process.env.WA_MERCHANT_PAYMENT_TEMPLATE_LANG || "id",
+              templateBodyParameters: [
+                `#${shortCode}`,
+                order.tableNumber
+                  ? `${merchantCustomerLabel} (Meja ${order.tableNumber})`
+                  : merchantCustomerLabel,
+                formatRupiah(mdr.grossAmount),
+                `${formatRupiah(mdr.netBankPayout)} (${mdr.rateLabel})`,
+              ],
+            });
           }
+
+          await recordSettledOrderNotificationAndAudit({
+            idempotencyKey,
+            rawBody: body,
+            userId: order.userId,
+            shortCode,
+            customerLabel: merchantCustomerLabel,
+            tableNumber: order.tableNumber,
+            grossAmount: mdr.grossAmount,
+            mdrFee: mdr.mdrFee,
+            netBankPayout: mdr.netBankPayout,
+            rateLabel: mdr.rateLabel,
+            merchantWhatsappPhone: order.user.whatsappPhone,
+            customerWa: customerWaResult,
+            merchantWa: merchantWaResult,
+          });
 
           return NextResponse.json(
             {
@@ -272,6 +396,14 @@ export async function POST(req: Request) {
               grossAmount: mdr.grossAmount,
               mdrFee: mdr.mdrFee,
               netBankPayout: mdr.netBankPayout,
+              waDelivery: {
+                customerOk: customerWaResult.ok,
+                merchantOk: merchantWaResult?.ok ?? false,
+                merchantMethod: merchantWaResult?.deliveryMethod ?? null,
+                merchantErrorCode: merchantWaResult?.errorCode ?? null,
+                merchantOutside24h:
+                  merchantWaResult?.isOutside24hWindow ?? false,
+              },
             },
             { status: 200 }
           );
