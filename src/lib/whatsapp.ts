@@ -9,12 +9,58 @@ export interface DownloadedWhatsAppMedia {
   sizeBytes: number;
 }
 
+export interface WhatsAppDeliveryResult {
+  ok: boolean;
+  deliveryMethod: "text" | "template" | "interactive" | "buttons";
+  messageId?: string;
+  errorCode?: number;
+  errorSubcode?: number;
+  errorMessage?: string;
+  errorDetails?: string;
+  isOutside24hWindow?: boolean;
+}
+
+interface MetaGraphErrorPayload {
+  error?: {
+    message?: string;
+    type?: string;
+    code?: number;
+    error_subcode?: number;
+    error_data?: {
+      details?: string;
+    };
+  };
+  messages?: { id?: string }[];
+}
+
 export function normalizePhoneNumber(phone: string): string {
   const digits = phone.replace(/\D/g, "");
   if (digits.startsWith("0")) {
     return `62${digits.slice(1)}`;
   }
+  if (digits.startsWith("8")) {
+    return `62${digits}`;
+  }
   return digits;
+}
+
+function sanitizeTemplateParameter(raw: string): string {
+  // Meta template body variables disallow newlines, tabs, or 4+ consecutive spaces.
+  const cleaned = raw
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s{4,}/g, " ")
+    .trim();
+  return (cleaned || "-").slice(0, 512);
+}
+
+function isOutside24HourWindowError(
+  code?: number,
+  message?: string,
+  details?: string
+): boolean {
+  if (code === 131047) return true;
+  const combined = `${message || ""} ${details || ""}`;
+  return /24\s*hour|re-?engagement|customer service window/i.test(combined);
 }
 
 function getWhatsAppConfig() {
@@ -29,9 +75,29 @@ function getWhatsAppConfig() {
   return { token, phoneNumberId };
 }
 
-export async function sendWhatsAppMessage(to: string, message: string) {
+async function postWhatsAppGraphPayload(
+  to: string,
+  payload: Record<string, unknown>,
+  label: string,
+  deliveryMethod: WhatsAppDeliveryResult["deliveryMethod"]
+): Promise<WhatsAppDeliveryResult> {
   const config = getWhatsAppConfig();
-  if (!config) return false;
+  if (!config) {
+    return {
+      ok: false,
+      deliveryMethod,
+      errorMessage: "WhatsApp credentials are not configured",
+    };
+  }
+
+  const recipient = normalizePhoneNumber(to);
+  if (!recipient) {
+    return {
+      ok: false,
+      deliveryMethod,
+      errorMessage: "Nomor WhatsApp tujuan kosong atau tidak valid.",
+    };
+  }
 
   try {
     const res = await fetch(
@@ -45,26 +111,165 @@ export async function sendWhatsAppMessage(to: string, message: string) {
         body: JSON.stringify({
           messaging_product: "whatsapp",
           recipient_type: "individual",
-          to: normalizePhoneNumber(to),
-          type: "text",
-          text: {
-            preview_url: false,
-            body: message,
-          },
+          to: recipient,
+          ...payload,
         }),
       }
     );
 
-    const data = await res.json();
+    const data = (await res.json()) as MetaGraphErrorPayload;
     if (!res.ok) {
-      console.error("Failed to send WA message:", data);
-      return false;
+      const errorCode =
+        typeof data?.error?.code === "number" ? data.error.code : undefined;
+      const errorSubcode =
+        typeof data?.error?.error_subcode === "number"
+          ? data.error.error_subcode
+          : undefined;
+      const errorMessage = data?.error?.message || `HTTP ${res.status}`;
+      const errorDetails = data?.error?.error_data?.details;
+      const isOutside24hWindow = isOutside24HourWindowError(
+        errorCode,
+        errorMessage,
+        errorDetails
+      );
+
+      console.error(`Failed to send ${label} to ${recipient}:`, data);
+      return {
+        ok: false,
+        deliveryMethod,
+        errorCode,
+        errorSubcode,
+        errorMessage,
+        errorDetails,
+        isOutside24hWindow,
+      };
     }
-    return true;
+
+    return {
+      ok: true,
+      deliveryMethod,
+      messageId: data?.messages?.[0]?.id,
+    };
   } catch (error) {
-    console.error("Error sending WA message:", error);
-    return false;
+    console.error(`Error sending ${label} to ${recipient}:`, error);
+    return {
+      ok: false,
+      deliveryMethod,
+      errorMessage: error instanceof Error ? error.message : "Network error",
+    };
   }
+}
+
+export async function sendWhatsAppMessageDetailed(
+  to: string,
+  message: string
+): Promise<WhatsAppDeliveryResult> {
+  return postWhatsAppGraphPayload(
+    to,
+    {
+      type: "text",
+      text: {
+        preview_url: false,
+        body: message,
+      },
+    },
+    "WA message",
+    "text"
+  );
+}
+
+export async function sendWhatsAppTemplateMessage(params: {
+  to: string;
+  templateName: string;
+  languageCode?: string;
+  bodyParameters?: string[];
+}): Promise<WhatsAppDeliveryResult> {
+  const cleanTemplateName = params.templateName.trim();
+  if (!cleanTemplateName) {
+    return {
+      ok: false,
+      deliveryMethod: "template",
+      errorMessage: "Nama template WhatsApp kosong.",
+    };
+  }
+
+  const languageCode = (params.languageCode || "id").trim() || "id";
+  const bodyParams = (params.bodyParameters || []).map((val) => ({
+    type: "text" as const,
+    text: sanitizeTemplateParameter(val),
+  }));
+
+  return postWhatsAppGraphPayload(
+    params.to,
+    {
+      type: "template",
+      template: {
+        name: cleanTemplateName,
+        language: { code: languageCode },
+        ...(bodyParams.length > 0
+          ? {
+              components: [
+                {
+                  type: "body",
+                  parameters: bodyParams,
+                },
+              ],
+            }
+          : {}),
+      },
+    },
+    `WA template (${cleanTemplateName})`,
+    "template"
+  );
+}
+
+/**
+ * Sends a notification to a merchant's WhatsApp. Attempts a free-form service
+ * text message first (free within Meta's 24h Customer Service Window). If Meta
+ * rejects delivery because the 24h window has closed (#131047) and a Utility
+ * template is configured via env/params, automatically falls back to template
+ * delivery so business-critical alerts still go through.
+ */
+export async function sendMerchantWhatsAppNotice(params: {
+  to: string;
+  textMessage: string;
+  templateName?: string;
+  templateLanguage?: string;
+  templateBodyParameters?: string[];
+}): Promise<WhatsAppDeliveryResult> {
+  const textResult = await sendWhatsAppMessageDetailed(
+    params.to,
+    params.textMessage
+  );
+  if (textResult.ok) {
+    return textResult;
+  }
+
+  const templateName = params.templateName?.trim();
+  if (textResult.isOutside24hWindow && templateName) {
+    const templateResult = await sendWhatsAppTemplateMessage({
+      to: params.to,
+      templateName,
+      languageCode: params.templateLanguage || "id",
+      bodyParameters: params.templateBodyParameters,
+    });
+    if (templateResult.ok) {
+      return templateResult;
+    }
+
+    return {
+      ...templateResult,
+      isOutside24hWindow: true,
+      errorMessage: `Pesan bebas ditolak (>24 jam) & fallback template "${templateName}" gagal: ${templateResult.errorMessage || "unknown error"}`,
+    };
+  }
+
+  return textResult;
+}
+
+export async function sendWhatsAppMessage(to: string, message: string) {
+  const result = await sendWhatsAppMessageDetailed(to, message);
+  return result.ok;
 }
 
 export async function sendWhatsAppInteractiveMessage(
@@ -77,9 +282,6 @@ export async function sendWhatsAppInteractiveMessage(
   }[],
   headerText = "Menu UMKM"
 ) {
-  const config = getWhatsAppConfig();
-  if (!config) return false;
-
   // Meta Cloud API enforces strict character & row limits on interactive lists
   const sanitizedSections = sections.slice(0, 10).map((sec) => ({
     title: sec.title.trim().slice(0, 24),
@@ -92,51 +294,32 @@ export async function sendWhatsAppInteractiveMessage(
     })),
   }));
 
-  try {
-    const res = await fetch(
-      `https://graph.facebook.com/${GRAPH_API_VERSION}/${config.phoneNumberId}/messages`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${config.token}`,
-          "Content-Type": "application/json",
+  const result = await postWhatsAppGraphPayload(
+    to,
+    {
+      type: "interactive",
+      interactive: {
+        type: "list",
+        header: {
+          type: "text",
+          text: headerText.trim().slice(0, 60),
         },
-        body: JSON.stringify({
-          messaging_product: "whatsapp",
-          recipient_type: "individual",
-          to: normalizePhoneNumber(to),
-          type: "interactive",
-          interactive: {
-            type: "list",
-            header: {
-              type: "text",
-              text: headerText.trim().slice(0, 60),
-            },
-            body: {
-              text: bodyText.slice(0, 1024),
-            },
-            footer: {
-              text: "Powered by FinanceAI",
-            },
-            action: {
-              button: buttonText.trim().slice(0, 20),
-              sections: sanitizedSections,
-            },
-          },
-        }),
-      }
-    );
-
-    const data = await res.json();
-    if (!res.ok) {
-      console.error("Failed to send WA interactive message:", data);
-      return false;
-    }
-    return true;
-  } catch (error) {
-    console.error("Error sending WA interactive message:", error);
-    return false;
-  }
+        body: {
+          text: bodyText.slice(0, 1024),
+        },
+        footer: {
+          text: "Powered by FinanceAI",
+        },
+        action: {
+          button: buttonText.trim().slice(0, 20),
+          sections: sanitizedSections,
+        },
+      },
+    },
+    "WA interactive message",
+    "interactive"
+  );
+  return result.ok;
 }
 
 export async function sendWhatsAppReplyButtons(
@@ -146,9 +329,6 @@ export async function sendWhatsAppReplyButtons(
   headerText?: string,
   footerText = "FinanceAI Human-in-the-Loop"
 ) {
-  const config = getWhatsAppConfig();
-  if (!config) return false;
-
   // Meta Cloud API allows at most 3 reply buttons, 20 chars per title
   const sanitizedButtons = buttons.slice(0, 3).map((btn) => ({
     type: "reply" as const,
@@ -172,35 +352,16 @@ export async function sendWhatsAppReplyButtons(
     };
   }
 
-  try {
-    const res = await fetch(
-      `https://graph.facebook.com/${GRAPH_API_VERSION}/${config.phoneNumberId}/messages`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${config.token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          messaging_product: "whatsapp",
-          recipient_type: "individual",
-          to: normalizePhoneNumber(to),
-          type: "interactive",
-          interactive,
-        }),
-      }
-    );
-
-    const data = await res.json();
-    if (!res.ok) {
-      console.error("Failed to send WA reply buttons:", data);
-      return false;
-    }
-    return true;
-  } catch (error) {
-    console.error("Error sending WA reply buttons:", error);
-    return false;
-  }
+  const result = await postWhatsAppGraphPayload(
+    to,
+    {
+      type: "interactive",
+      interactive,
+    },
+    "WA reply buttons",
+    "buttons"
+  );
+  return result.ok;
 }
 
 export async function downloadWhatsAppMedia(
